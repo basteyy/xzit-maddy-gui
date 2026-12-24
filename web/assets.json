@@ -1,0 +1,5 @@
+{
+  "head": ["js/head.js"],
+  "css": ["vendor/bootstrap/bootstrap.css", "css/custom.css"],
+  "js": ["vendor/bootstrap/bootstrap.bundle.js", "js/i18n.js", "js/core.js", "js/charts.js", "js/pages-mail.js", "js/pages-server.js", "js/app.js"]
+}

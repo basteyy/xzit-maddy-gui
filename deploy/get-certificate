@@ -1,0 +1,38 @@
+#!/bin/bash
+# Requests a Let's Encrypt certificate for the mail server and installs it for
+# maddy. Renewals run automatically through certbot's timer.
+#
+# Usage: get-certificate HOSTNAME EMAIL
+set -euo pipefail
+
+[ "$(id -u)" = 0 ] || { echo "Please run as root." >&2; exit 1; }
+[ $# = 2 ] || { echo "Usage: $0 HOSTNAME EMAIL" >&2; exit 2; }
+host=$1 email=$2
+hook=/etc/letsencrypt/renewal-hooks/deploy/maddy.sh
+
+command -v certbot >/dev/null || apt-get install -y certbot
+mkdir -p "$(dirname "$hook")"
+cat > "$hook" <<'HOOK'
+#!/bin/bash
+# Copies renewed certificates to a place maddy may read. maddy checks the
+# files every minute, so no restart is needed.
+set -e
+name=$(basename "$RENEWED_LINEAGE")
+dir=/etc/maddy/certs/$name
+[ -d "$dir" ] || exit 0
+for f in fullchain privkey; do
+  install -o root -g maddy -m 0640 "$RENEWED_LINEAGE/$f.pem" "$dir/$f.pem.new"
+  mv "$dir/$f.pem.new" "$dir/$f.pem"
+done
+HOOK
+chmod 755 "$hook"
+
+# certbot answers on port 80, now and at every renewal.
+if ufw status 2>/dev/null | grep -q '^Status: active'; then
+  ufw allow 80/tcp comment 'certbot' >/dev/null
+fi
+install -d -o root -g maddy -m 0750 "/etc/maddy/certs/$host"
+certbot certonly --standalone --non-interactive --agree-tos --keep-until-expiring -m "$email" -d "$host"
+RENEWED_LINEAGE=/etc/letsencrypt/live/$host "$hook"
+if systemctl is-active --quiet maddy.service; then systemctl reload maddy.service || systemctl restart maddy.service; fi
+echo "Certificate for $host installed."

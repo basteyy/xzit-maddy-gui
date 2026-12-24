@@ -1,0 +1,267 @@
+#!/bin/bash
+# Installs or updates xzit maddy gui on Ubuntu. See --help.
+set -euo pipefail
+
+src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+app=/opt/xzit-maddy-gui
+etc=/etc/xzit-maddy-gui
+data=/var/lib/xzit-maddy-gui
+port='' admin='' admin_email='' with_maddy=ask host='' domain='' cert_email='' version=latest archive='' yes=0 integrate=1
+
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in de*) de=1 ;; *) de=0 ;; esac
+t() { if [ "$de" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+say() { printf '\n\033[1m%s\033[0m\n' "$(t "$1" "$2")"; }
+info() { printf '  %s\n' "$(t "$1" "$2")"; }
+die() { printf '\n%s\n' "$(t "$1" "$2")" >&2; exit 1; }
+
+usage() {
+  cat <<U
+xzit maddy gui - web interface for the maddy mail server
+
+  sudo ./install.sh [options]
+
+Running the script again updates an existing installation and keeps all data.
+
+Options:
+  --port PORT              port of the web interface (default 8088)
+  --admin NAME             name of the first superadmin (default admin)
+  --admin-email ADDRESS    e-mail address of the first superadmin
+  --with-maddy             install maddy if it is missing, without asking
+  --no-maddy               never install maddy
+  --hostname NAME          host name of the mail server, e.g. mail.example.org
+  --domain NAME            first mail domain, e.g. example.org
+  --cert-email ADDRESS     request a Let's Encrypt certificate with this contact
+  --maddy-version X.Y.Z    maddy release to install (default: latest)
+  --maddy-archive FILE     use a downloaded maddy-*-linux-musl.tar.zst
+  --no-integrate           do not touch an existing maddy.conf
+  --yes                    ask nothing, use defaults
+U
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port=$2; shift ;;
+    --admin) admin=$2; shift ;;
+    --admin-email) admin_email=$2; shift ;;
+    --with-maddy) with_maddy=yes ;;
+    --no-maddy) with_maddy=no ;;
+    --hostname) host=$2; shift ;;
+    --domain) domain=$2; shift ;;
+    --cert-email) cert_email=$2; shift ;;
+    --maddy-version) version=${2#v}; shift ;;
+    --maddy-archive) archive=$(realpath "$2"); shift ;;
+    --no-integrate) integrate=0 ;;
+    --yes|-y) yes=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# ask VARIABLE "Frage" "question" default
+ask() {
+  local answer=''
+  if [ "$yes" = 0 ] && [ -t 0 ]; then
+    read -r -p "  $(t "$2" "$3")${4:+ [$4]}: " answer
+  fi
+  printf -v "$1" '%s' "${answer:-$4}"
+}
+is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*$ ]]; }
+
+[ "$(id -u)" = 0 ] || die "Bitte mit sudo starten: sudo ./install.sh" "Please run with sudo: sudo ./install.sh"
+# shellcheck disable=SC1091
+. /etc/os-release
+[ "${ID:-}" = ubuntu ] || info "Achtung: Getestet ist nur Ubuntu, hier läuft ${PRETTY_NAME:-etwas anderes}." "Note: only Ubuntu is tested, this is ${PRETTY_NAME:-something else}."
+case "$(uname -m)" in
+  x86_64) arch=amd64 march=x86_64 ;;
+  aarch64) arch=arm64 march=aarch64 ;;
+  *) die "Diese Prozessorarchitektur wird nicht unterstützt: $(uname -m)" "Unsupported architecture: $(uname -m)" ;;
+esac
+bin=$src/bin/xzit-maddy-gui-linux-$arch
+[ -f "$bin" ] || die "Programmdatei fehlt: $bin. Mit ./build.sh lässt sie sich selbst bauen." "Missing program file: $bin. You can build it with ./build.sh."
+
+update=0
+[ -x "$app/bin/xzit-maddy-gui" ] && [ -f "$etc/web/config.json" ] && update=1
+
+say "1. Pakete installieren" "1. Installing packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq sqlite3 ufw ca-certificates curl jq zstd openssl >/dev/null
+info "sqlite3, ufw, curl, jq, zstd, openssl" "sqlite3, ufw, curl, jq, zstd, openssl"
+
+# --- maddy ---
+
+install_maddy() {
+  local tmp url sum name got
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" RETURN
+  if [ -z "$archive" ]; then
+    local api=https://api.github.com/repos/foxcpp/maddy/releases
+    [ "$version" = latest ] && api+=/latest || api+=/tags/v$version
+    curl -fsSL "$api" -o "$tmp/release.json" || die "Die maddy-Version $version ist auf GitHub nicht abrufbar." "Cannot fetch maddy version $version from GitHub."
+    name=$(jq -r --arg a "$march" '[.assets[].name | select(test($a) and endswith(".tar.zst"))][0] // empty' "$tmp/release.json")
+    [ -n "$name" ] || die "Für $march gibt es in dieser Version kein fertiges maddy. Lade es selbst herunter und nutze --maddy-archive." "This release has no maddy build for $march. Download one yourself and use --maddy-archive."
+    url=$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .browser_download_url' "$tmp/release.json")
+    sum=$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .digest // empty' "$tmp/release.json")
+    info "Lade $name" "Downloading $name"
+    curl -fsSL "$url" -o "$tmp/maddy.tar.zst"
+    if [[ $sum == sha256:* ]]; then
+      got=$(sha256sum "$tmp/maddy.tar.zst" | cut -d' ' -f1)
+      [ "$got" = "${sum#sha256:}" ] || die "Prüfsumme von $name stimmt nicht." "Checksum of $name does not match."
+      info "Prüfsumme stimmt" "Checksum is correct"
+    fi
+    archive=$tmp/maddy.tar.zst
+  fi
+  mkdir "$tmp/x"
+  tar --zstd -xf "$archive" -C "$tmp/x" --no-same-owner
+  local exe conf
+  exe=$(find "$tmp/x" -type f -name maddy -perm -u+x | head -n1)
+  conf=$(find "$tmp/x" -type f -name maddy.conf | head -n1)
+  { [ -n "$exe" ] && [ -n "$conf" ]; } || die "Das Archiv enthält kein maddy." "The archive does not contain maddy."
+  install -m 0755 "$exe" /usr/local/bin/maddy
+  find "$tmp/x" -type f -name 'maddy*.service' -exec install -m 0644 -t /etc/systemd/system {} +
+  id maddy >/dev/null 2>&1 || useradd -mrU -s /usr/sbin/nologin -d /var/lib/maddy -c "maddy mail server" maddy
+  install -d -o maddy -g maddy -m 0750 /var/lib/maddy
+  install -d -o root -g maddy -m 0750 /etc/maddy /etc/maddy/certs "/etc/maddy/certs/$host"
+  if [ ! -f /etc/maddy/maddy.conf ]; then
+    sed -e "s/^\\\$(hostname) = .*/\$(hostname) = $host/" -e "s/^\\\$(primary_domain) = .*/\$(primary_domain) = $domain/" "$conf" > /etc/maddy/maddy.conf
+    chown root:maddy /etc/maddy/maddy.conf
+    chmod 0640 /etc/maddy/maddy.conf
+  fi
+  if [ ! -f "/etc/maddy/certs/$host/fullchain.pem" ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$host" -addext "subjectAltName=DNS:$host" \
+      -keyout "/etc/maddy/certs/$host/privkey.pem" -out "/etc/maddy/certs/$host/fullchain.pem" 2>/dev/null
+    chown root:maddy "/etc/maddy/certs/$host/"*.pem
+    chmod 0640 "/etc/maddy/certs/$host/"*.pem
+  fi
+  systemctl daemon-reload
+}
+
+say "2. maddy prüfen" "2. Checking maddy"
+unit_get() { systemctl cat maddy.service 2>/dev/null | sed -n "s/^$1=//p" | tail -n1; }
+exec_line=$(unit_get ExecStart || true)
+maddy_bin=${exec_line%% *}
+[ -x "${maddy_bin:-}" ] || maddy_bin=$(command -v maddy || true)
+new_maddy=0
+if [ -n "$maddy_bin" ]; then
+  info "maddy gefunden: $maddy_bin ($("$maddy_bin" version 2>/dev/null | head -n1 | cut -d' ' -f1))" "Found maddy: $maddy_bin ($("$maddy_bin" version 2>/dev/null | head -n1 | cut -d' ' -f1))"
+else
+  if [ "$with_maddy" = ask ]; then
+    [ "$yes" = 0 ] && [ -t 0 ] || die "maddy ist nicht installiert. Starte mit --with-maddy, um es mitzuinstallieren." "maddy is not installed. Use --with-maddy to install it as well."
+    ask with_maddy "maddy ist nicht installiert. Jetzt mitinstallieren? (j/n)" "maddy is not installed. Install it now? (y/n)" "$(t j y)"
+  fi
+  case "$with_maddy" in yes|y|Y|j|J|ja) ;; *) die "Ohne maddy hat die Oberfläche nichts zu verwalten. Abgebrochen." "Without maddy there is nothing to manage. Aborted." ;; esac
+  [ -n "$host" ] || ask host "Name des Mailservers" "Host name of the mail server" "$(hostname -f 2>/dev/null || hostname)"
+  host=${host,,}
+  is_name "$host" || die "Ungültiger Servername: $host. Erwartet wird etwas wie mail.example.org (Option --hostname)." "Invalid host name: $host. Expected something like mail.example.org (option --hostname)."
+  [ -n "$domain" ] || ask domain "Maildomain" "Mail domain" "$([[ $host == *.*.* ]] && echo "${host#*.}" || echo "$host")"
+  domain=${domain,,}
+  is_name "$domain" || die "Ungültige Maildomain: $domain (Option --domain)" "Invalid mail domain: $domain (option --domain)"
+  if [ -z "$cert_email" ]; then
+    ask cert_email "E-Mail-Adresse für Let's Encrypt, damit stimmst du dessen Nutzungsbedingungen zu (leer = selbst signiertes Zertifikat)" "E-mail address for Let's Encrypt, which accepts its terms of service (empty = self-signed certificate)" ""
+  fi
+  install_maddy
+  maddy_bin=/usr/local/bin/maddy
+  new_maddy=1
+  info "maddy installiert" "maddy installed"
+fi
+maddy_user=$(unit_get User || true)
+maddy_user=${maddy_user:-maddy}
+id "$maddy_user" >/dev/null 2>&1 || die "Der Benutzer $maddy_user existiert nicht. Läuft maddy in Docker? Das wird nicht unterstützt." "User $maddy_user does not exist. Does maddy run in Docker? That is not supported."
+maddy_conf=/etc/maddy/maddy.conf
+[[ $exec_line =~ --?config[=\ ]([^ ]+) ]] && maddy_conf=${BASH_REMATCH[1]}
+[ -f "$maddy_conf" ] || die "Nicht gefunden: $maddy_conf" "Not found: $maddy_conf"
+
+# --- web interface ---
+
+say "3. Weboberfläche installieren" "3. Installing the web interface"
+systemctl stop xzit-maddy-gui.service xzit-maddy-gui-helper.service 2>/dev/null || true
+id maddygui >/dev/null 2>&1 || useradd -rU -s /usr/sbin/nologin -d "$data" -c "xzit maddy gui" maddygui
+install -d -m 0755 "$app" "$app/bin" "$etc"
+install -d -o maddygui -g maddygui -m 0700 "$etc/web" "$data"
+install -m 0755 "$bin" "$app/bin/xzit-maddy-gui"
+install -m 0755 "$src/deploy/get-certificate" "$src/uninstall.sh" "$app/bin/"
+ln -sfn "$app/bin/xzit-maddy-gui" /usr/local/bin/xzit-maddy-gui
+rm -rf "$app/web.new"
+cp -r "$src/web" "$app/web.new"
+chown -R root:root "$app/web.new"
+chmod -R u=rwX,go=rX "$app/web.new"
+rm -rf "$app/web.old"
+[ -d "$app/web" ] && mv "$app/web" "$app/web.old"
+mv "$app/web.new" "$app/web"
+rm -rf "$app/web.old"
+[ -f "$src/LICENSE" ] && install -m 0644 "$src/LICENSE" "$app/LICENSE"
+
+if [ ! -f "$etc/helper.json" ]; then
+  jq -n --arg b "$maddy_bin" --arg c "$maddy_conf" --arg u "$maddy_user" --arg r "$(dirname "$maddy_conf")/xzit-maddy-gui" \
+    '{maddy_bin: $b, maddy_conf: $c, maddy_user: $u, rules_dir: $r}' > "$etc/helper.json"
+  chmod 0600 "$etc/helper.json"
+fi
+if [ "$update" = 0 ]; then
+  [ -n "$port" ] || ask port "Port der Weboberfläche" "Port of the web interface" 8088
+  [[ $port =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Ungültiger Port: $port" "Invalid port: $port"
+  jq -n --argjson p "$port" '{port: $p}' > "$etc/web/config.json"
+elif [ -n "$port" ]; then
+  jq --argjson p "$port" '.port = $p' "$etc/web/config.json" > "$etc/web/config.new"
+  mv "$etc/web/config.new" "$etc/web/config.json"
+fi
+chown maddygui:maddygui "$etc/web/config.json"
+chmod 0600 "$etc/web/config.json"
+port=$(jq -r '.port // 8088' "$etc/web/config.json")
+
+"$app/bin/xzit-maddy-gui" minify
+install -m 0644 "$src/deploy/xzit-maddy-gui.service" "$src/deploy/xzit-maddy-gui-helper.service" /etc/systemd/system/
+systemctl daemon-reload
+
+say "4. Mit maddy verbinden" "4. Connecting to maddy"
+if [ "$integrate" = 1 ]; then
+  if [ "$new_maddy" = 1 ]; then
+    systemctl enable --now maddy.service >/dev/null 2>&1 || true
+  fi
+  if out=$("$app/bin/xzit-maddy-gui" integrate 2>&1); then
+    info "maddy.conf enthält die Schalter und Aliase" "maddy.conf contains the switches and aliases"
+  else
+    info "maddy.conf wurde nicht geändert: $out" "maddy.conf was not changed: $out"
+    info "Das lässt sich später unter Einstellungen, Mailserver nachholen." "You can do this later under Settings, Mail server."
+  fi
+else
+  info "Übersprungen (--no-integrate)" "Skipped (--no-integrate)"
+fi
+if [ "$new_maddy" = 1 ]; then
+  systemctl restart maddy.service || info "maddy startet noch nicht. Grund: journalctl -u maddy" "maddy does not start yet. Reason: journalctl -u maddy"
+  if [ -n "$cert_email" ]; then
+    apt-get install -y -qq certbot >/dev/null
+    if "$app/bin/get-certificate" "$host" "$cert_email"; then
+      info "Let's-Encrypt-Zertifikat eingerichtet" "Let's Encrypt certificate installed"
+    else
+      info "Kein Zertifikat erhalten. Meist zeigt $host im DNS noch nicht auf diesen Server. Später nachholen mit:" "No certificate. Usually $host does not point to this server in DNS yet. Try again later with:"
+      info "sudo $app/bin/get-certificate $host $cert_email" "sudo $app/bin/get-certificate $host $cert_email"
+    fi
+  fi
+fi
+
+say "5. Adminkonto und Start" "5. Admin account and start"
+password=''
+if [ ! -s "$data/admins.json" ]; then
+  [ -n "$admin" ] || ask admin "Name des ersten Superadmins" "Name of the first superadmin" admin
+  out=$(printf '\n' | "$app/bin/xzit-maddy-gui" admin create "$admin" --email "$admin_email" 2>/dev/null) || die "Adminkonto konnte nicht angelegt werden." "Could not create the admin account."
+  password=$(sed -n 's/^Password: //p' <<<"$out")
+fi
+if ufw status | grep -q '^Status: active' && [ "$(jq -r '.listen // ""' "$etc/web/config.json")" != 127.0.0.1 ]; then
+  ufw allow "$port/tcp" comment 'xzit maddy gui' >/dev/null
+  info "ufw: Port $port geöffnet" "ufw: opened port $port"
+fi
+systemctl enable xzit-maddy-gui-helper.service xzit-maddy-gui.service >/dev/null 2>&1
+systemctl restart xzit-maddy-gui-helper.service xzit-maddy-gui.service
+
+name=$("$maddy_bin" version >/dev/null 2>&1 && sed -n 's/^\$(hostname) = *//p' "$maddy_conf" | head -n1)
+say "Fertig." "Done."
+info "Adresse:   https://${name:-$(hostname -f)}:$port" "Address:   https://${name:-$(hostname -f)}:$port"
+if [ -n "$password" ]; then
+  info "Name:      $admin" "Name:      $admin"
+  info "Passwort:  $password  (wird bei der ersten Anmeldung geändert)" "Password:  $password  (has to be changed at the first sign-in)"
+else
+  info "Alle Konten und Einstellungen sind erhalten geblieben." "All accounts and settings have been kept."
+fi
+info "Bei einem selbst signierten Zertifikat warnt der Browser beim ersten Aufruf." "With a self-signed certificate, the browser shows a warning at first."

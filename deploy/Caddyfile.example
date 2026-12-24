@@ -1,0 +1,4 @@
+# Caddy in front of xzit maddy gui. Settings as in nginx.conf.example.
+mailadmin.example.org {
+	reverse_proxy 127.0.0.1:8088
+}
