@@ -1,15 +1,15 @@
 [Unit]
-Description=xzit maddy gui - privileged helper
-Documentation=https://maddy-gui.xzit.de
+Description=maddy xzitgui - privileged helper
+Documentation=https://maddy.xzit.de
 After=network.target
 
 [Service]
 # Runs as root, because it manages maddy, systemd and ufw. It only listens on a
 # unix socket, accepts only the user maddygui and knows a fixed list of actions.
-ExecStart=/opt/xzit-maddy-gui/bin/xzit-maddy-gui helper
+ExecStart=/opt/maddy-xzitgui/bin/maddy-xzitgui helper
 Restart=always
 RestartSec=3
-RuntimeDirectory=xzit-maddy-gui
+RuntimeDirectory=maddy-xzitgui
 RuntimeDirectoryMode=0755
 
 NoNewPrivileges=true

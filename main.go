@@ -1,4 +1,4 @@
-// xzit maddy gui - web interface for the maddy mail server
+// maddy xzitgui - web interface for the maddy mail server
 // Copyright (C) 2026 xzit.de
 //
 // This program is free software: you can redistribute it and/or modify it
@@ -22,30 +22,30 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/auth"
-	"github.com/basteyy/xzit-maddy-gui/internal/helper"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
-	"github.com/basteyy/xzit-maddy-gui/internal/web"
+	"xzit.de/maddy-xzitgui/internal/auth"
+	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/web"
 )
 
-const usage = `xzit maddy gui - web interface for the maddy mail server
+const usage = `maddy xzitgui - web interface for the maddy mail server
 
 Services (started by systemd):
-  xzit-maddy-gui serve                     web interface
-  xzit-maddy-gui helper                    privileged helper, runs as root
+  maddy-xzitgui serve                     web interface
+  maddy-xzitgui helper                    privileged helper, runs as root
 
 Administration (run as root):
-  xzit-maddy-gui admin list
-  xzit-maddy-gui admin create NAME [--role superadmin|admin] [--email ADDRESS]
-  xzit-maddy-gui admin passwd NAME         set a new password
-  xzit-maddy-gui admin reset-2fa NAME      switch off all second factors
-  xzit-maddy-gui admin enable NAME         unlock a disabled account
-  xzit-maddy-gui admin delete NAME
-  xzit-maddy-gui minify                    rebuild the minified CSS/JS files
-  xzit-maddy-gui integrate                 add the GUI blocks to maddy.conf
-  xzit-maddy-gui backup [--no-mail]
-  xzit-maddy-gui restore FILE [--with-gui]
-  xzit-maddy-gui version
+  maddy-xzitgui admin list
+  maddy-xzitgui admin create NAME [--role superadmin|admin] [--email ADDRESS]
+  maddy-xzitgui admin passwd NAME         set a new password
+  maddy-xzitgui admin reset-2fa NAME      switch off all second factors
+  maddy-xzitgui admin enable NAME         unlock a disabled account
+  maddy-xzitgui admin delete NAME
+  maddy-xzitgui minify                    rebuild the minified CSS/JS files
+  maddy-xzitgui integrate                 add the GUI blocks to maddy.conf
+  maddy-xzitgui backup [--no-mail]
+  maddy-xzitgui restore FILE [--with-gui]
+  maddy-xzitgui version
 
 "admin create" and "admin passwd" read the password from standard input. An
 empty line creates a random password and prints it.
@@ -65,8 +65,8 @@ func main() {
 
 func run(cmd string, args []string) error {
 	fl := flag.NewFlagSet(cmd, flag.ExitOnError)
-	webConf := fl.String("config", envOr("XZIT_MADDY_GUI_CONFIG", web.DefaultConfigPath), "configuration of the web interface")
-	helperConf := fl.String("helper-config", envOr("XZIT_MADDY_GUI_HELPER_CONFIG", helper.DefaultConfigPath), "configuration of the helper")
+	webConf := fl.String("config", envOr("XZITGUI_CONFIG", web.DefaultConfigPath), "configuration of the web interface")
+	helperConf := fl.String("helper-config", envOr("XZITGUI_HELPER_CONFIG", helper.DefaultConfigPath), "configuration of the helper")
 	role := fl.String("role", auth.RoleSuper, "role of the new account")
 	email := fl.String("email", "", "e-mail address of the new account")
 	noMail := fl.Bool("no-mail", false, "backup without mail")
@@ -157,7 +157,7 @@ func run(cmd string, args []string) error {
 		fmt.Print(usage)
 		return nil
 	}
-	return fmt.Errorf("unknown command %q, see xzit-maddy-gui help", cmd)
+	return fmt.Errorf("unknown command %q, see maddy-xzitgui help", cmd)
 }
 
 // giveTo hands a directory with its files to the owner of ref.
@@ -196,7 +196,7 @@ func readPassword() (string, bool) {
 
 func adminCmd(s *auth.Store, pos []string, role, email string) error {
 	if len(pos) == 0 {
-		return fmt.Errorf("admin needs a command, see xzit-maddy-gui help")
+		return fmt.Errorf("admin needs a command, see maddy-xzitgui help")
 	}
 	if pos[0] == "list" {
 		l, err := s.List()

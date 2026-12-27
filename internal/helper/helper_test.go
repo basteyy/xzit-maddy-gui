@@ -1,6 +1,8 @@
 package helper
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -37,9 +39,12 @@ func TestSmallThings(t *testing.T) {
 	if s := parseStamp("Wed 2026-07-01 09:15:00 CEST"); s != "2026-07-01T07:15:00Z" {
 		t.Errorf("summer stamp: %q", s)
 	}
-	for v, ok := range map[string]bool{"0.9.8": true, "0.10.0": true, "1.0.0": true, "0.8.2": false, "go-build": false} {
-		if canReload(v) != ok {
-			t.Errorf("canReload(%s)", v)
+	conf := filepath.Join(t.TempDir(), "maddy.conf")
+	os.WriteFile(conf, nil, 0o600)
+	now := time.Now()
+	for since, want := range map[time.Time]bool{now.Add(-time.Minute): true, now.Add(time.Second): false, now: false} {
+		if confNewer(conf, since.UTC().Format(time.RFC3339)) != want {
+			t.Errorf("confNewer(%s)", since)
 		}
 	}
 	for n, ok := range map[string]bool{"conf/maddy.conf": true, "state/messages/a": true, "conf/../../etc/passwd": false, "/etc/passwd": false, "etc/passwd": false, "state/remote_queue/x": false} {

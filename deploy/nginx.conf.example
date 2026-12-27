@@ -1,4 +1,4 @@
-# nginx in front of xzit maddy gui
+# nginx in front of maddy xzitgui
 #
 # In the interface: Settings > Access
 #   Only reachable at this address: 127.0.0.1

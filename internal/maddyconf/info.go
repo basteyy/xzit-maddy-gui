@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // Info is the part of maddy.conf the GUI needs to know.
@@ -28,6 +28,7 @@ type Info struct {
 	AuthDSN       string   `json:"-"`
 	CanDomains    bool     `json:"can_domains"`
 	Integrated    bool     `json:"integrated"`
+	AppPasswords  bool     `json:"app_passwords"`
 	ManualAliases string   `json:"-"`
 }
 
@@ -100,7 +101,7 @@ func Describe(f *File) Info {
 			case "table.chain":
 				if first(n.Args) == "local_rewrites" {
 					for _, c := range n.Children {
-						if len(c.Args) == 2 && c.Args[0] == "file" && !strings.Contains(c.Args[1], "/xzit-maddy-gui/") {
+						if len(c.Args) == 2 && c.Args[0] == "file" && !strings.Contains(c.Args[1], "/xzitgui/") {
 							in.ManualAliases = abs(first(f.Expand(c.Args[1:])))
 						}
 					}
@@ -166,6 +167,7 @@ func Describe(f *File) Info {
 		}
 	}
 	in.Integrated = IsIntegrated(f)
+	in.AppPasswords = HasAppPasswords(f)
 	return in
 }
 

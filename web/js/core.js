@@ -160,7 +160,7 @@ const day = (s, opt) => new Intl.DateTimeFormat(locale(), opt || { day: 'numeric
 
 // Page parts
 function pagehead(title, ...tools) {
-  document.title = title + ' – xzit maddy gui';
+  document.title = title + ' – maddy xzitgui';
   return h('div', { class: 'pagehead' }, h('h1', {}, title), tools.length ? h('div', { class: 'tools' }, tools) : null);
 }
 const panel = (...kids) => h('section', { class: 'panel panel-pad' }, kids);

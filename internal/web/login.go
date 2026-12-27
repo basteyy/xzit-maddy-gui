@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/auth"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/auth"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 const (
@@ -302,7 +302,7 @@ func (s *Server) totpStart(c *reqCtx) (any, error) {
 	s.sess.enroll[c.admin.ID] = &enrolment{totp: secret, expires: time.Now().Add(15 * time.Minute)}
 	s.sess.mu.Unlock()
 	host, _, _ := strings.Cut(c.r.Host, ":")
-	svg, err := auth.QRSVG(auth.TOTPURI("xzit maddy gui", c.admin.Name+"@"+host, secret))
+	svg, err := auth.QRSVG(auth.TOTPURI("maddy xzitgui", c.admin.Name+"@"+host, secret))
 	if err != nil {
 		return nil, err
 	}

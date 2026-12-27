@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // Alias forwards mail for Address to Targets.
@@ -83,7 +83,7 @@ func (r *Rules) Validate() error {
 	return nil
 }
 
-const fileHead = "# Written by xzit maddy gui. Changes made by hand will be overwritten.\n"
+const fileHead = "# Written by maddy xzitgui. Changes made by hand will be overwritten.\n"
 
 // expandManual turns entries without a domain ("sales: anna"), which apply to
 // every local domain, into full addresses.

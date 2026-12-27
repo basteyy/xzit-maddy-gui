@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/minify"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/minify"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // assetList is web/assets.json: the source files in loading order.

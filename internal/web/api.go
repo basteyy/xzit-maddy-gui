@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/auth"
-	"github.com/basteyy/xzit-maddy-gui/internal/helper"
-	"github.com/basteyy/xzit-maddy-gui/internal/maddyconf"
-	"github.com/basteyy/xzit-maddy-gui/internal/stats"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/auth"
+	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/maddyconf"
+	"xzit.de/maddy-xzitgui/internal/stats"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 func (s *Server) routes(api func(string, access, handler)) {
@@ -41,6 +41,8 @@ func (s *Server) routes(api func(string, access, handler)) {
 	api("POST mailboxes", admin, s.mailboxCreate)
 	api("POST mailboxes/password", admin, s.mailboxPassword)
 	api("POST mailboxes/delete", admin, s.mailboxDelete)
+	api("POST mailboxes/apps", admin, s.appCreate)
+	api("POST mailboxes/apps/delete", admin, s.appDelete)
 	api("POST switch", admin, s.setSwitch)
 	api("GET aliases", admin, s.aliases)
 	api("POST aliases", admin, s.aliasSave)
@@ -128,9 +130,10 @@ func (s *Server) service(c *reqCtx) (any, error) {
 
 type mailbox struct {
 	helper.Account
-	Recv    bool     `json:"recv"`
-	Send    bool     `json:"send"`
-	Aliases []string `json:"aliases"`
+	Recv    bool                    `json:"recv"`
+	Send    bool                    `json:"send"`
+	Aliases []string                `json:"aliases"`
+	Apps    []maddyconf.AppPassword `json:"apps"`
 }
 
 func (s *Server) mailboxes(c *reqCtx) (any, error) {
@@ -146,10 +149,19 @@ func (s *Server) mailboxes(c *reqCtx) (any, error) {
 	if err := s.h.Call(c.ctx(), "status", nil, &st); err != nil {
 		return nil, err
 	}
+	var apps []maddyconf.AppPassword
+	if err := s.h.Call(c.ctx(), "app.list", nil, &apps); err != nil {
+		return nil, err
+	}
 	s.remember(st.Conf.Domains, ac.List)
 	out := []mailbox{}
 	for _, a := range ac.List {
-		m := mailbox{Account: a, Recv: !slices.Contains(r.RecvBlocked, a.Address), Send: !slices.Contains(r.SendBlocked, a.Address), Aliases: []string{}}
+		m := mailbox{Account: a, Recv: !slices.Contains(r.RecvBlocked, a.Address), Send: !slices.Contains(r.SendBlocked, a.Address), Aliases: []string{}, Apps: []maddyconf.AppPassword{}}
+		for _, p := range apps {
+			if p.Address == a.Address {
+				m.Apps = append(m.Apps, p)
+			}
+		}
 		for _, x := range r.Aliases {
 			if x.Address != a.Address && slices.Contains(x.Targets, a.Address) {
 				m.Aliases = append(m.Aliases, x.Address)
@@ -157,7 +169,7 @@ func (s *Server) mailboxes(c *reqCtx) (any, error) {
 		}
 		out = append(out, m)
 	}
-	return map[string]any{"mailboxes": out, "usage": ac.Usage, "domains": st.Conf.Domains, "integrated": st.Conf.Integrated,
+	return map[string]any{"mailboxes": out, "usage": ac.Usage, "domains": st.Conf.Domains, "integrated": st.Conf.Integrated, "apps_ready": st.Conf.AppPasswords,
 		"recv_blocked": r.RecvBlocked, "send_blocked": r.SendBlocked, "email_2fa": s.anyEmail2FA(), "hostname": st.Conf.Hostname}, nil
 }
 
@@ -193,6 +205,33 @@ func (s *Server) mailboxPassword(c *reqCtx) (any, error) {
 		return nil, err
 	}
 	c.log("mailbox.password", q.Address)
+	return done, nil
+}
+
+func (s *Server) appCreate(c *reqCtx) (any, error) {
+	var q helper.AppReq
+	if err := c.bind(&q); err != nil {
+		return nil, err
+	}
+	q.ID, q.By = "", c.admin.Name
+	var a helper.AppCreated
+	if err := s.h.Call(c.ctx(), "app.create", q, &a); err != nil {
+		return nil, err
+	}
+	c.log("app_password.create", a.Address+" ("+a.Name+")")
+	return a, nil
+}
+
+func (s *Server) appDelete(c *reqCtx) (any, error) {
+	var q helper.AppReq
+	if err := c.bind(&q); err != nil {
+		return nil, err
+	}
+	var a maddyconf.AppPassword
+	if err := s.h.Call(c.ctx(), "app.delete", q, &a); err != nil {
+		return nil, err
+	}
+	c.log("app_password.delete", a.Address+" ("+a.Name+")")
 	return done, nil
 }
 
@@ -914,7 +953,7 @@ func (s *Server) smtpAuto(c *reqCtx) (any, error) {
 	if st.Conf.Primary == "" || !slices.Contains(st.Conf.SubmPorts, "587") {
 		return nil, errCode(422, "smtp_auto_impossible")
 	}
-	addr, pw := "xzit-maddy-gui-noreply@"+st.Conf.Primary, util.RandomPassword(28)
+	addr, pw := "xzitgui-noreply@"+st.Conf.Primary, util.RandomPassword(28)
 	var ac helper.Accounts
 	if err := s.h.Call(c.ctx(), "accounts.list", nil, &ac); err != nil {
 		return nil, err

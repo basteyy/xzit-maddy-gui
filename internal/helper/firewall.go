@@ -272,7 +272,7 @@ func (h *Helper) fwEnable(ctx context.Context, _ none) (any, error) {
 	}
 	for port, why := range h.protected(fw) {
 		if !covered(fw.Rules, port) {
-			if _, err := h.run(ctx, runOpts{}, h.c.UFW, "allow", fmt.Sprintf("%d/tcp", port), "comment", map[string]string{"ssh": "SSH", "gui": "xzit maddy gui"}[why]); err != nil {
+			if _, err := h.run(ctx, runOpts{}, h.c.UFW, "allow", fmt.Sprintf("%d/tcp", port), "comment", map[string]string{"ssh": "SSH", "gui": "maddy xzitgui"}[why]); err != nil {
 				return nil, fail("fw_failed", err)
 			}
 		}

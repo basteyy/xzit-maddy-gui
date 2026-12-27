@@ -3,7 +3,7 @@ package helper
 import (
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/maddyconf"
+	"xzit.de/maddy-xzitgui/internal/maddyconf"
 )
 
 // The types below are the wire format between web service and helper.
@@ -29,6 +29,7 @@ type Status struct {
 	State     string         `json:"state"`
 	Enabled   bool           `json:"enabled"`
 	Since     string         `json:"since"`
+	Stale     bool           `json:"stale"` // maddy.conf is newer than the running process
 	Memory    int64          `json:"memory"`
 	Conf      maddyconf.Info `json:"conf"`
 	ConfError string         `json:"conf_error,omitempty"`
@@ -67,6 +68,20 @@ type RulesInfo struct {
 	ManualFile string              `json:"manual_file"`
 }
 
+// AppReq creates or deletes an app password.
+type AppReq struct {
+	ID      string `json:"id,omitempty"`
+	Address string `json:"address,omitempty"`
+	Name    string `json:"name,omitempty"`
+	By      string `json:"by,omitempty"`
+}
+
+// AppCreated contains the new password. It is not stored anywhere in clear.
+type AppCreated struct {
+	maddyconf.AppPassword
+	Password string `json:"password"`
+}
+
 // DomainsReq replaces the list of domains.
 type DomainsReq struct {
 	Domains []string `json:"domains"`
@@ -82,6 +97,7 @@ type DKIM struct {
 // Integration shows what would change in maddy.conf.
 type Integration struct {
 	Done     bool              `json:"done"`
+	Apps     bool              `json:"apps"`
 	Possible bool              `json:"possible"`
 	Diff     string            `json:"diff"`
 	Snippets map[string]string `json:"snippets"`

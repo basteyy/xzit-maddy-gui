@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/maddyconf"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/maddyconf"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // Helper executes privileged operations.
@@ -141,6 +140,9 @@ func (h *Helper) handler(guiUID int) http.Handler {
 		"domains.set":      op(h.domainsSet),
 		"dkim.list":        op(h.dkimList),
 		"dkim.rotate":      op(h.dkimRotate),
+		"app.list":         op(h.appList),
+		"app.create":       op(h.appCreate),
+		"app.delete":       op(h.appDelete),
 		"integrate.show":   op(h.integrateShow),
 		"integrate.apply":  op(h.integrateApply),
 		"queue.list":       op(h.queueList),
@@ -202,7 +204,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 // --- running programs ---
 
-var cleanEnv = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
+var cleanEnv = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C", "TZ=UTC"}
 
 type runOpts struct {
 	asMaddy bool
@@ -279,34 +281,28 @@ func (h *Helper) version(ctx context.Context) string {
 	return h.ver
 }
 
-var verRe = regexp.MustCompile(`^v?(\d+)\.(\d+)`)
-
-// canReload tells whether SIGUSR2 reloads the whole configuration (0.9+) or
-// only the certificates (older releases).
-func canReload(v string) bool {
-	m := verRe.FindStringSubmatch(v)
-	if m == nil {
-		return false
-	}
-	a, _ := strconv.Atoi(m[1])
-	b, _ := strconv.Atoi(m[2])
-	return a > 0 || b >= 9
-}
-
 func (h *Helper) active(ctx context.Context) bool {
 	_, err := h.run(ctx, runOpts{}, h.c.Systemctl, "is-active", "--quiet", h.c.MaddyUnit)
 	return err == nil
 }
 
-// applyConf makes a running maddy use the new files.
+// applyConf makes a running maddy use a changed maddy.conf.
+//
+// It always restarts. maddy 0.9 can reload its configuration on SIGUSR2, but
+// up to 0.9.8 only once per process: handleSignals calls signal.Stop when it
+// returns, so every later signal is lost without a message, and "systemctl
+// reload" still reports success.
 func (h *Helper) applyConf(ctx context.Context) error {
 	if !h.active(ctx) {
 		return nil
 	}
-	verb := "restart"
-	if canReload(h.version(ctx)) {
-		verb = "reload"
-	}
+	return h.restart(ctx, "restart")
+}
+
+// restart starts or restarts maddy. Several changes in a row must not run into
+// the start limit of systemd, which would leave the mail server stopped.
+func (h *Helper) restart(ctx context.Context, verb string) error {
+	h.run(ctx, runOpts{}, h.c.Systemctl, "reset-failed", h.c.MaddyUnit)
 	if _, err := h.run(ctx, runOpts{}, h.c.Systemctl, verb, h.c.MaddyUnit); err != nil {
 		return fail("service_failed", err)
 	}
@@ -343,7 +339,7 @@ func (h *Helper) writeConf(ctx context.Context, text string) error {
 		return fail("conf_unreadable", err)
 	}
 	sys := st.Sys().(*syscall.Stat_t)
-	tmp := h.c.MaddyConf + ".xzit-maddy-gui-new"
+	tmp := h.c.MaddyConf + ".xzitgui-new"
 	if err := util.WriteFile(tmp, []byte(text), 0o640, 0, h.gid); err != nil {
 		return fail("write_failed", err)
 	}
@@ -399,6 +395,7 @@ func (h *Helper) status(ctx context.Context, _ none) (any, error) {
 			s.Enabled = v == "enabled"
 		case "ActiveEnterTimestamp":
 			s.Since = parseStamp(v)
+			s.Stale = s.Active && confNewer(h.c.MaddyConf, s.Since)
 		case "MemoryCurrent":
 			s.Memory, _ = strconv.ParseInt(v, 10, 64)
 		}
@@ -422,6 +419,16 @@ func parseStamp(v string) string {
 	return ""
 }
 
+// confNewer reports whether maddy.conf was changed after the service started.
+func confNewer(conf, since string) bool {
+	st, err := os.Stat(conf)
+	if err != nil {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, since)
+	return err == nil && st.ModTime().Sub(t) > 2*time.Second
+}
+
 type serviceReq struct {
 	Action string `json:"action"`
 }
@@ -429,16 +436,16 @@ type serviceReq struct {
 func (h *Helper) service(ctx context.Context, r serviceReq) (any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !slices.Contains([]string{"start", "stop", "restart", "reload"}, r.Action) {
-		return nil, fail("bad_request", nil)
+	switch r.Action {
+	case "start", "restart":
+		return none{}, h.restart(ctx, r.Action)
+	case "stop":
+		if _, err := h.run(ctx, runOpts{}, h.c.Systemctl, "stop", h.c.MaddyUnit); err != nil {
+			return nil, fail("service_failed", err)
+		}
+		return none{}, nil
 	}
-	if r.Action == "reload" {
-		return none{}, h.applyConf(ctx)
-	}
-	if _, err := h.run(ctx, runOpts{}, h.c.Systemctl, r.Action, h.c.MaddyUnit); err != nil {
-		return nil, fail("service_failed", err)
-	}
-	return none{}, nil
+	return nil, fail("bad_request", nil)
 }
 
 // --- mailboxes ---
@@ -615,6 +622,9 @@ func (h *Helper) accountDelete(ctx context.Context, r AccountReq) (any, error) {
 			return nil, fail("maddy_failed", err)
 		}
 	}
+	if err := h.dropApps(func(p maddyconf.AppPassword) bool { return p.Address == a.Address }); err != nil {
+		return nil, err
+	}
 	if a.Storage && !r.KeepMail {
 		if _, err := h.maddy(ctx, "", "imap-acct", "remove", "--yes", a.Address); err != nil {
 			return nil, fail("maddy_failed", err)
@@ -657,24 +667,30 @@ func (h *Helper) rulesGet(context.Context, none) (any, error) {
 	return RulesInfo{Rules: r, Manual: m, ManualFile: f}, nil
 }
 
-func (h *Helper) rulesSet(ctx context.Context, r maddyconf.Rules) (any, error) {
+// rulesSet writes aliases and switches. maddy reads these files again by
+// itself, at the latest after 23 seconds, so it is not restarted.
+func (h *Helper) rulesSet(_ context.Context, r maddyconf.Rules) (any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := r.Validate(); err != nil {
 		return nil, fail("rules_invalid", err)
 	}
-	if err := h.saveRules(r); err != nil {
-		return nil, err
-	}
-	return none{}, h.applyConf(ctx)
+	return none{}, h.saveRules(r)
 }
 
-func (h *Helper) saveRules(r maddyconf.Rules) error {
+func (h *Helper) rulesDir() error {
 	if err := os.MkdirAll(h.c.RulesDir, 0o750); err != nil {
 		return fail("write_failed", err)
 	}
 	os.Chown(h.c.RulesDir, 0, h.gid)
 	os.Chmod(h.c.RulesDir, 0o750)
+	return nil
+}
+
+func (h *Helper) saveRules(r maddyconf.Rules) error {
+	if err := h.rulesDir(); err != nil {
+		return err
+	}
 	b, _ := json.MarshalIndent(r, "", "  ")
 	manual, _ := h.manualAliases()
 	in, _ := h.info()
@@ -770,9 +786,9 @@ func (h *Helper) integrateShow(context.Context, none) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := Integration{Done: maddyconf.IsIntegrated(f), Snippets: maddyconf.Snippets(h.c.RulesDir)}
-	if !res.Done {
-		if text, err := maddyconf.Integrate(f, h.c.RulesDir); err == nil {
+	res := Integration{Done: maddyconf.IsIntegrated(f), Apps: maddyconf.HasAppPasswords(f), Snippets: maddyconf.Snippets(h.c.RulesDir)}
+	if !res.Done || !res.Apps {
+		if text, err := maddyconf.Integrate(f, h.c.RulesDir); err == nil && text != f.Src {
 			res.Possible, res.Diff = true, addedLines(f.Src, text)
 		}
 	}
@@ -817,12 +833,19 @@ func (h *Helper) integrate(ctx context.Context) error {
 	if err := h.saveRules(r); err != nil {
 		return err
 	}
-	if maddyconf.IsIntegrated(f) {
-		return nil
+	apps, err := h.loadApps()
+	if err != nil {
+		return err
+	}
+	if err := h.saveApps(apps); err != nil {
+		return err
 	}
 	text, err := maddyconf.Integrate(f, h.c.RulesDir)
 	if err != nil {
 		return fail("conf_layout", err)
+	}
+	if text == f.Src {
+		return nil
 	}
 	return h.writeConf(ctx, text)
 }
@@ -860,7 +883,7 @@ func (h *Helper) guiRestart(ctx context.Context, _ none) (any, error) {
 	defer h.mu.Unlock()
 	if port, public := h.guiListen(); public {
 		if fw, err := h.firewall(ctx); err == nil && fw.Active && !covered(fw.Rules, port) {
-			if _, err := h.run(ctx, runOpts{}, h.c.UFW, "allow", fmt.Sprintf("%d/tcp", port), "comment", "xzit maddy gui"); err != nil {
+			if _, err := h.run(ctx, runOpts{}, h.c.UFW, "allow", fmt.Sprintf("%d/tcp", port), "comment", "maddy xzitgui"); err != nil {
 				return nil, fail("fw_failed", err)
 			}
 		}

@@ -1,4 +1,4 @@
-/* xzit maddy gui - design on top of an unmodified Bootstrap 5.
+/* maddy xzitgui - design on top of an unmodified Bootstrap 5.
    Bootstrap is steered through its own CSS variables wherever possible. */
 
 @font-face { font-family: Hyperlegible; src: url(/src/fonts/hyperlegible.woff2) format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -210,6 +210,10 @@ h3 { font-size: 1rem; margin: 0 0 .5rem; }
 .code-input { font-family: var(--bs-font-monospace); font-size: 1.5rem; letter-spacing: .3em; }
 .qr { width: 13rem; max-width: 100%; border: 1px solid var(--x-line); border-radius: .3rem; overflow: hidden; }
 .codes { columns: 2; font-family: var(--bs-font-monospace); padding: 0; list-style: none; margin: 1rem 0; }
+.why { max-width: 21rem; }
+.app-list { list-style: none; padding: 0; margin: 0 0 1.25rem; border-top: 1px solid var(--x-line); }
+.app-list li { display: flex; align-items: center; gap: .5rem; min-height: 3.75rem; padding: .45rem 0; border-bottom: 1px solid var(--x-line); } .app-list .grow { flex: 1; min-width: 0; }
+.app-pw { display: flex; align-items: center; gap: .5rem; margin: .35rem 0; font-size: 1.15rem; } .app-pw .mono { overflow-wrap: anywhere; user-select: all; } .app-pw .btn { margin-top: 0; }
 .settings-nav { --bs-nav-link-color: var(--x-ink); --bs-nav-link-hover-color: var(--x-key); --bs-nav-underline-link-active-color: var(--x-ink); --bs-nav-underline-border-width: 3px; margin-bottom: 1.5rem; border-bottom: 1px solid var(--x-line); overflow-x: auto; flex-wrap: nowrap; }
 .settings-nav .nav-link { white-space: nowrap; border-color: transparent; } .settings-nav .nav-link.active { border-color: var(--x-key); }
 .narrow { max-width: 44rem; }

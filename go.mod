@@ -1,3 +1,3 @@
-module github.com/basteyy/xzit-maddy-gui
+module xzit.de/maddy-xzitgui
 
 go 1.24

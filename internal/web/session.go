@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 const cookieName = "mxg_session"

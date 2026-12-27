@@ -62,9 +62,44 @@ func TestIntegrate(t *testing.T) {
 		}
 		rest = rest[i+1:]
 	}
+	if !HasAppPasswords(g) || strings.Index(s, "auth &xzit_app_passwords") > strings.Index(s, "auth &local_authdb") {
+		t.Fatal("app passwords missing or asked too late")
+	}
+	// A file without app passwords only gets the missing part.
+	old, _ := integrateRules(f, Dir)
+	h, _ := Parse(old)
+	if !IsIntegrated(h) || HasAppPasswords(h) {
+		t.Fatal("wrong starting point")
+	}
+	if up, err := Integrate(h, Dir); err != nil || up != s {
+		t.Fatal("update differs from a new installation", err)
+	}
+	// Other password sources keep working, without app passwords.
+	pam, _ := Parse(strings.ReplaceAll(f.Src, "auth &local_authdb", "auth pam"))
+	if p, err := Integrate(pam, Dir); err != nil || strings.Contains(p, appName) {
+		t.Fatal("pam", err)
+	}
 	broken, _ := Parse(strings.Replace(f.Src, "msgpipeline local_routing", "msgpipeline other", 1))
 	if _, err := Integrate(broken, Dir); err != ErrLayout {
 		t.Fatalf("unknown layout accepted: %v", err)
+	}
+}
+
+func TestAppPasswords(t *testing.T) {
+	var l []AppPassword
+	for i := 0; i < AppSlots; i++ {
+		l = append(l, AppPassword{ID: string(rune('a' + i)), Address: "anna@a.de", Slot: FreeSlot(l, "anna@a.de"), Hash: "bcrypt:x"})
+	}
+	if FreeSlot(l, "anna@a.de") != 0 || FreeSlot(l, "bob@a.de") != 1 {
+		t.Fatal("slots")
+	}
+	l = slices.Delete(l, 3, 4)
+	if FreeSlot(l, "anna@a.de") != 4 || l[3].Slot != 5 {
+		t.Fatal("slot not reused or moved")
+	}
+	l = append(l, AppPassword{Address: "bob@a.de", Slot: 1, Hash: "bcrypt:y"})
+	if f := AppFiles(l); f[0] != fileHead+"anna@a.de: bcrypt:x\nbob@a.de: bcrypt:y\n" || f[3] != fileHead {
+		t.Fatalf("%q", f)
 	}
 }
 

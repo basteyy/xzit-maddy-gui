@@ -153,9 +153,9 @@ Pages.settings = async (el, reload, sub) => {
   if (cur === 'server') {
     const i = await get('integration').catch((e) => { box.append(note('bad-note', errText(e))); return null; });
     const ips = input({ value: c.public_ips.join(', ') }), res = input({ value: c.resolvers.join(', ') }), hist = input({ type: 'number', min: 0, max: 3650, value: c.history_days });
-    add(box, [i && panel(h('h2', {}, T('se_int')), i.done ? h('p', { class: 'mb-0 good' }, icon('check-circle-fill'), ' ', T('se_int_done')) : i.possible
-      ? [h('p', {}, T('se_int_t')), h('details', { class: 'mb-3' }, h('summary', {}, T('se_diff')), h('pre', { class: 'diff mt-2' }, i.diff)), btn(T('se_int_do'), async () => { await post('integration'); toast(T('se_int_ok')); reload(); }, { cls: 'btn-primary' })]
-      : [h('p', {}, T('se_int_no')), ['tables', 'recv', 'send', 'forward', 'aliases'].map((k) => h('div', { class: 'mb-3' }, h('div', { class: 'd-flex align-items-center' }, h('strong', { class: 'me-auto' }, T('sn_' + k)), copyBtn(i.snippets[k])), h('pre', { class: 'diff' }, i.snippets[k])))]),
+    add(box, [i && panel(h('h2', {}, T('se_int')), i.done && i.apps ? h('p', { class: 'mb-0 good' }, icon('check-circle-fill'), ' ', T('se_int_done')) : i.possible
+      ? [h('p', {}, T(i.done ? 'se_int_app' : 'se_int_t')), h('details', { class: 'mb-3' }, h('summary', {}, T('se_diff')), h('pre', { class: 'diff mt-2' }, i.diff)), btn(T('se_int_do'), async () => { await post('integration'); toast(T('se_int_ok')); reload(); }, { cls: 'btn-primary' })]
+      : [h('p', {}, T(i.done ? 'se_int_appno' : 'se_int_no')), [...(i.done ? [] : ['tables', 'recv', 'send', 'forward', 'aliases']), 'app', 'app_use'].map((k) => h('div', { class: 'mb-3' }, h('div', { class: 'd-flex align-items-center' }, h('strong', { class: 'me-auto' }, T('sn_' + k)), copyBtn(i.snippets[k])), h('pre', { class: 'diff' }, i.snippets[k])))]),
       form(() => save({ public_ips: splitList(ips.value), resolvers: splitList(res.value), history_days: +hist.value }), field(T('se_ips'), ips, T('se_ips_h')), field(T('se_res'), res, T('comma_hint')), field(T('se_hist'), unit(hist, T('se_days')), T('se_hist_h')))]);
   }
 
@@ -175,7 +175,7 @@ Pages.settings = async (el, reload, sub) => {
 function showCodes(codes, then) {
   const text = codes.join('\n');
   dialog({ title: T('pr_codes'), body: [h('p', {}, T('pr_codes_t')), h('ul', { class: 'codes' }, codes.map((c) => h('li', {}, c))), btn(T('copy'), () => copy(text), { icon: 'clipboard' }), ' ',
-    h('a', { class: 'btn btn-plain', download: 'xzit-maddy-gui-recovery.txt', href: 'data:text/plain;charset=utf-8,' + encodeURIComponent(text + '\n') }, icon('download'), ' ', T('save'))], submit: () => {}, label: T('pr_codes_ok'), cancel: null, onclose: then });
+    h('a', { class: 'btn btn-plain', download: 'maddy-xzitgui-recovery.txt', href: 'data:text/plain;charset=utf-8,' + encodeURIComponent(text + '\n') }, icon('download'), ' ', T('save'))], submit: () => {}, label: T('pr_codes_ok'), cancel: null, onclose: then });
 }
 
 Pages.profile = async (el, reload) => {

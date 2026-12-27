@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,80}$`)
@@ -135,7 +135,7 @@ func (h *Helper) queueFiles(id string) ([]string, error) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-func (h *Helper) queueDelete(ctx context.Context, r IDReq) (any, error) {
+func (h *Helper) queueDelete(_ context.Context, r IDReq) (any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	files, err := h.queueFiles(r.ID)
@@ -151,8 +151,9 @@ func (h *Helper) queueDelete(ctx context.Context, r IDReq) (any, error) {
 			}
 		}
 	}
-	// A reload makes maddy forget the scheduled attempt.
-	return none{}, h.applyConf(ctx)
+	// maddy reads the message from disk before the next attempt, finds
+	// nothing and forgets it.
+	return none{}, nil
 }
 
 func (h *Helper) queueRetry(ctx context.Context, r IDReq) (any, error) {
@@ -181,5 +182,6 @@ func (h *Helper) queueRetry(ctx context.Context, r IDReq) (any, error) {
 			log.Printf("helper: queue: %v", err)
 		}
 	}
+	// The times of the next attempts are only read at startup.
 	return none{}, h.applyConf(ctx)
 }

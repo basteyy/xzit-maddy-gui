@@ -1,15 +1,15 @@
 [Unit]
-Description=xzit maddy gui - web interface for the maddy mail server
-Documentation=https://maddy-gui.xzit.de
-After=network-online.target xzit-maddy-gui-helper.service
-Wants=network-online.target xzit-maddy-gui-helper.service
+Description=maddy xzitgui - web interface for the maddy mail server
+Documentation=https://maddy.xzit.de
+After=network-online.target maddy-xzitgui-helper.service
+Wants=network-online.target maddy-xzitgui-helper.service
 
 [Service]
 User=maddygui
 Group=maddygui
 # Reads the messages of maddy for statistics and log
 SupplementaryGroups=systemd-journal
-ExecStart=/opt/xzit-maddy-gui/bin/xzit-maddy-gui serve
+ExecStart=/opt/maddy-xzitgui/bin/maddy-xzitgui serve
 Restart=always
 RestartSec=3
 
@@ -17,7 +17,7 @@ RestartSec=3
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 
-ReadWritePaths=/var/lib/xzit-maddy-gui /etc/xzit-maddy-gui/web
+ReadWritePaths=/var/lib/maddy-xzitgui /etc/maddy-xzitgui/web
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

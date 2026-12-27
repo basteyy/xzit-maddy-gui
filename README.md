@@ -1,7 +1,7 @@
-# xzit maddy gui
+# maddy xzitgui
 
 Web interface for the [maddy](https://maddy.email) mail server on Ubuntu, in English and German, light and dark.
-Project page: <https://maddy-gui.xzit.de/en/> · License: GPLv3 · [Deutsche Anleitung](README.de.md)
+Project page: <https://maddy.xzit.de/en/> · License: GPLv3 · [Deutsche Anleitung](README.de.md)
 
 It manages mailboxes, aliases, domains, DKIM, DNS, statistics, queue, firewall and backups in the browser. The interface runs on port 8088 with HTTPS.
 
@@ -29,15 +29,15 @@ It manages mailboxes, aliases, domains, DKIM, DNS, statistics, queue, firewall a
 ## Installation
 
 ```bash
-curl -fLO https://maddy-gui.xzit.de/download/xzit-maddy-gui-1.0.0.zip
-sudo apt install -y unzip && unzip xzit-maddy-gui-1.0.0.zip
-cd xzit-maddy-gui-1.0.0
+curl -fLO https://maddy.xzit.de/download/maddy-xzitgui-1.0.0.zip
+sudo apt install -y unzip && unzip maddy-xzitgui-1.0.0.zip
+cd maddy-xzitgui-1.0.0
 sudo ./install.sh
 ```
 
 The script asks for everything it cannot find out itself. At the end, it shows the address, name and initial password of the first superadmin.
 
-**maddy is already installed:** mailboxes, mail and settings stay as they are. The script adds the lines for switches and aliases to `maddy.conf`. maddy checks the new version first, and the old one is kept in `/etc/maddy/xzit-maddy-gui/conf-history/`. With `--no-integrate`, the script leaves the file alone.
+**maddy is already installed:** mailboxes, mail and settings stay as they are. The script adds the lines for switches, aliases and app passwords to `maddy.conf`. maddy checks the new version first, and the old one is kept in `/etc/maddy/xzitgui/conf-history/`. With `--no-integrate`, the script leaves the file alone.
 
 **New server without questions:**
 
@@ -62,7 +62,7 @@ sudo ./install.sh --yes --with-maddy \
 You can also get the certificate later:
 
 ```bash
-sudo /opt/xzit-maddy-gui/bin/get-certificate mail.example.org you@example.org
+sudo /opt/maddy-xzitgui/bin/get-certificate mail.example.org you@example.org
 ```
 
 ## First steps
@@ -77,6 +77,14 @@ sudo /opt/xzit-maddy-gui/bin/get-certificate mail.example.org you@example.org
 
 ## Features in detail
 
+### Passwords and app passwords
+
+- A changed mailbox password takes effect immediately. maddy reads it at every sign-in, so no restart is needed.
+- In addition, every mailbox can have up to 10 app passwords, for example one per device. Create them under **Mailboxes** with the phone icon. If a device is lost, you only delete the password of that device.
+- An app password is valid for receiving and sending (IMAP and SMTP) with exactly one mailbox. Enter it with the hyphens.
+- New and deleted app passwords take effect within 30 seconds. A connection that is already open only ends when the device closes it or maddy restarts.
+- If you change the mailbox password, the app passwords stay valid. If you delete the mailbox, they are deleted as well.
+
 ### Switching receiving and sending
 
 There are switches for the whole server, per domain and per mailbox.
@@ -86,7 +94,7 @@ There are switches for the whole server, per domain and per mailbox.
 | Whole server | temporary refusal (451), other servers try again | temporary refusal (451) |
 | Domain or mailbox | final refusal (550), the sender gets an error message | final refusal (550) |
 
-- Changes take effect immediately. maddy reloads its configuration, and connections stay open. maddy versions before 0.9 are restarted.
+- maddy picks up the change within 30 seconds. It is not restarted, and connections stay open.
 - "Sending off" keeps mailboxes from submitting mail. Mail that is already in the queue and forwarded mail still go out. Delete it under **Queue** if necessary.
 - If sending is off for a mailbox, all aliases that point to it are blocked as sender too. With a shared alias, nobody can use that sender address then.
 - If receiving is off for a mailbox, the other targets of a shared alias still get their mail.
@@ -121,7 +129,7 @@ The page manages `ufw`. When you switch it on, the ports of SSH and the interfac
 
 ### Backups
 
-A backup contains configuration, access data, aliases, DKIM keys, the data of the interface and, if you like, all mail. It is stored in `/var/backups/xzit-maddy-gui/`. Download it as well, because a disk failure would destroy it too.
+A backup contains configuration, access data, aliases, DKIM keys, the data of the interface and, if you like, all mail. It is stored in `/var/backups/maddy-xzitgui/`. Download it as well, because a disk failure would destroy it too.
 
 - Automatic backups start after 02:30.
 - When you restore, the previous state is kept in `/var/lib/maddy/before-restore-…` and `/etc/maddy/.before-restore-…`. Delete these folders once everything works.
@@ -153,23 +161,23 @@ The proxy has to pass on the `Host` header, otherwise the interface refuses chan
 Bootstrap is in `web/vendor/bootstrap/`, unmodified. All changes are in `web/css/custom.css`, with the colours as CSS variables at the top. Icons and fonts are local as well.
 
 - **Small changes:** under **Settings, Interface, Custom CSS**. They survive updates and are minified automatically. Example for a different main colour: `:root { --x-key: #7a1f5c; --x-key-hover: #5e1747; }`
-- **Editing files:** in `/opt/xzit-maddy-gui/web/`. Switch off **Deliver minified files** first to see changes directly, and click **Minify again** at the end. An update overwrites these files.
+- **Editing files:** in `/opt/maddy-xzitgui/web/`. Switch off **Deliver minified files** first to see changes directly, and click **Minify again** at the end. An update overwrites these files.
 - **More files:** add them to `web/assets.json`. The order there is the loading order.
 - **Texts and languages:** all texts are in `web/js/i18n.js`.
 
 ## Command line
 
 ```text
-sudo xzit-maddy-gui admin list
-sudo xzit-maddy-gui admin create NAME --role admin --email ADDRESS
-sudo xzit-maddy-gui admin passwd NAME        set a new password
-sudo xzit-maddy-gui admin reset-2fa NAME     switch off the second factor
-sudo xzit-maddy-gui admin enable NAME        unlock a disabled account
-sudo xzit-maddy-gui admin delete NAME
-sudo xzit-maddy-gui integrate                insert the lines into maddy.conf
-sudo xzit-maddy-gui minify                   minify CSS and JavaScript again
-sudo xzit-maddy-gui backup [--no-mail]
-sudo xzit-maddy-gui restore FILE [--with-gui]
+sudo maddy-xzitgui admin list
+sudo maddy-xzitgui admin create NAME --role admin --email ADDRESS
+sudo maddy-xzitgui admin passwd NAME        set a new password
+sudo maddy-xzitgui admin reset-2fa NAME     switch off the second factor
+sudo maddy-xzitgui admin enable NAME        unlock a disabled account
+sudo maddy-xzitgui admin delete NAME
+sudo maddy-xzitgui integrate                insert the lines into maddy.conf
+sudo maddy-xzitgui minify                   minify CSS and JavaScript again
+sudo maddy-xzitgui backup [--no-mail]
+sudo maddy-xzitgui restore FILE [--with-gui]
 ```
 
 **Locked out?** `admin passwd` sets a new password, `admin reset-2fa` removes the second factor.
@@ -178,51 +186,85 @@ sudo xzit-maddy-gui restore FILE [--with-gui]
 
 **Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept.
 
-**Removal:** `sudo /opt/xzit-maddy-gui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm. To remove them, copy the matching version from `/etc/maddy/xzit-maddy-gui/conf-history/` back and restart maddy.
+**Removal:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm. To remove them, copy the matching version from `/etc/maddy/xzitgui/conf-history/` back and restart maddy.
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| Page cannot be reached | `systemctl status xzit-maddy-gui`, then open the port in the firewall of your hosting provider |
-| "The helper service is not running" | `systemctl restart xzit-maddy-gui-helper`, reason in `journalctl -u xzit-maddy-gui-helper` |
+| Page cannot be reached | `systemctl status maddy-xzitgui`, then open the port in the firewall of your hosting provider |
+| "The helper service is not running" | `systemctl restart maddy-xzitgui-helper`, reason in `journalctl -u maddy-xzitgui-helper` |
 | "maddy refused the new configuration" | The message names the reason, often a missing certificate. Check with `sudo -u maddy maddy verify-config` |
 | "maddy.conf differs from the usual layout" | **Settings, Mail server** shows the sections to insert by hand |
+| "maddy is still running with the old version" | `maddy.conf` was changed after the start. Press **Restart** in the overview. `systemctl reload maddy` is not enough: maddy up to 0.9.8 only reacts to the first reload after a start |
 | Statistics stay empty | maddy has to log to stderr or syslog, which is the default. Look for a `log` line in `maddy.conf` |
 | Mail does not go out | **Queue** shows the reason. With timeouts, the provider usually blocks port 25 |
-| "Too many failed attempts" | Wait 15 minutes or run `sudo systemctl restart xzit-maddy-gui` |
+| Mail programs get no answer on port 465, or the log says `DATA error … i/o timeout` | See [Large packets do not arrive](#large-packets-do-not-arrive) |
+| "Too many failed attempts" | Wait 15 minutes or run `sudo systemctl restart maddy-xzitgui` |
+
+### Large packets do not arrive
+
+Some providers route traffic through a DDoS protection that silently drops packets of full size. Signing in and short commands work, but incoming mail gets stuck, and newer programs get no answer on ports 465 and 993.
+
+Test from another computer:
+
+```bash
+curl -v --max-time 10 smtps://mail.example.org:465
+curl -v --max-time 10 --curves X25519 smtps://mail.example.org:465
+```
+
+Check receiving on port 25 separately, preferably from the server whose mail gets stuck. The command sends a small and a large packet, but no mail:
+
+```bash
+for n in 10 3000; do timeout 25 bash -c '
+exec 3<>/dev/tcp/mail.example.org/25 && read -t 10 -u 3 x && printf "NOOP %0'$n'd\r\n" 0 >&3 && read -t 10 -u 3 x &&
+echo "'$n' characters: answer ${x:0:3}"' || echo "$n characters: NO answer"; done
+```
+
+- **Only the second curl command shows a line with `220`, or only 10 characters get an answer:** large packets are lost. The following block makes them smaller for good. Run it on the mail server and report the problem to your provider.
+- **Both curl commands hang after "Client hello":** the firewall of the provider filters the port. It must not be entered there as "SSH" or another service.
+
+```bash
+DEV=$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+printf '[Unit]\nDescription=MTU 1400\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/ip link set dev %s mtu 1400\n\n[Install]\nWantedBy=multi-user.target\n' "$DEV" | sudo tee /etc/systemd/system/mtu-1400.service
+sudo systemctl enable --now mtu-1400.service
+```
+
+To undo it, run `sudo systemctl disable mtu-1400.service` and reboot the server.
 
 ## Architecture and security
 
 ```text
-Browser ── HTTPS 8088 ──> xzit-maddy-gui (user maddygui, no root rights)
+Browser ── HTTPS 8088 ──> maddy-xzitgui (user maddygui, no root rights)
                               │ unix socket, only for maddygui
                               v
-                          xzit-maddy-gui-helper (root, fixed list of actions)
+                          maddy-xzitgui-helper (root, fixed list of actions)
                               │
                               v
                           maddy, systemctl, ufw, sqlite3
 ```
 
-- Admin passwords: PBKDF2-SHA-256 with 600,000 rounds. maddy itself stores mailbox passwords with bcrypt.
+- Admin passwords: PBKDF2-SHA-256 with 600,000 rounds. maddy itself stores mailbox passwords with bcrypt. App passwords are random (90 bits) and also only stored as bcrypt hashes.
 - Sessions: cookie with `HttpOnly`, `Secure` and `SameSite=Strict`, plus CSRF protection and a strict Content Security Policy
 - Sign-in: blocked for 15 minutes after 5 failures per account and IP address, or 20 per IP address
 - Somebody who takes over the web interface completely can manage mail and read backups, but cannot run arbitrary commands as root. Open the port only for the addresses that need it, for example with a firewall rule "only from this IP".
 
 | Path | Content |
 |---|---|
-| `/opt/xzit-maddy-gui/` | program and web files |
-| `/etc/xzit-maddy-gui/web/config.json` | settings of the interface |
-| `/etc/xzit-maddy-gui/helper.json` | paths for the helper, root only |
-| `/var/lib/xzit-maddy-gui/` | admin accounts, statistics, change log |
-| `/etc/maddy/xzit-maddy-gui/` | aliases, switches, earlier versions of `maddy.conf` |
-| `/var/backups/xzit-maddy-gui/` | backups |
+| `/opt/maddy-xzitgui/` | program and web files |
+| `/etc/maddy-xzitgui/web/config.json` | settings of the interface |
+| `/etc/maddy-xzitgui/helper.json` | paths for the helper, root only |
+| `/var/lib/maddy-xzitgui/` | admin accounts, statistics, change log |
+| `/etc/maddy/xzitgui/` | aliases, switches, app passwords, earlier versions of `maddy.conf` |
+| `/var/backups/maddy-xzitgui/` | backups |
 
 **Building it yourself:** with Go 1.24 or newer, `./build.sh` creates both program files. No other packages are needed.
 
 ## Known limits
 
-- Version 1.0.0 was tested on a test bench with the configuration parser, database schema and log format of maddy 0.9.8, but not yet on a live mail server. Try it on a test server first and make a backup.
+- Installation, integration into `maddy.conf` and startup have worked on a real Ubuntu server with maddy 0.9.8. Signing in with app passwords was checked with the original code of maddy 0.9.8. So far, the other functions have only been tested on a test bench with the configuration parser, database schema and log format of maddy 0.9.8. Make a backup before larger changes.
+- App passwords require that the mailbox passwords are stored in `auth.pass_table`, which is the default of maddy. They are not available with PAM or LDAP.
+- New and deleted domains, new DKIM keys, the integration into `maddy.conf` and "Try again" in the queue restart maddy. Open connections are dropped, and mail programs reconnect by themselves.
 - Backups and mailbox sizes only work with SQLite, not with PostgreSQL.
 - Enter international domain names in the form `xn--…`.
 - If a blocked mailbox is part of an alias list maintained by hand, only its copy is dropped.

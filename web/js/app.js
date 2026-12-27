@@ -30,7 +30,7 @@ function menus() {
 }
 
 function frame() {
-  const nav = h('nav', { 'aria-label': 'xzit maddy gui' });
+  const nav = h('nav', { 'aria-label': 'maddy xzitgui' });
   if (!App.me.must) {
     for (const n of NAV) {
       if (!n) { nav.append(h('hr')); continue; }
@@ -39,8 +39,8 @@ function frame() {
     }
     if (nav.lastChild.tagName === 'HR') nav.lastChild.remove();
   }
-  const brand = () => h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/img/favicon.svg', alt: '' }), h('span', {}, 'xzit maddy gui'));
-  const rail = h('aside', { class: 'rail offcanvas-lg offcanvas-start', id: 'rail', tabindex: '-1', 'aria-label': T('menu') }, h('div', { class: 'rail-in' }, brand(), nav, h('div', { class: 'rail-foot' }, 'Version ' + App.me.version, h('br'), h('a', { href: 'https://maddy-gui.xzit.de', target: '_blank', rel: 'noopener' }, 'maddy-gui.xzit.de'))));
+  const brand = () => h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/img/favicon.svg', alt: '' }), h('span', {}, 'maddy xzitgui'));
+  const rail = h('aside', { class: 'rail offcanvas-lg offcanvas-start', id: 'rail', tabindex: '-1', 'aria-label': T('menu') }, h('div', { class: 'rail-in' }, brand(), nav, h('div', { class: 'rail-foot' }, 'Version ' + App.me.version, h('br'), h('a', { href: 'https://maddy.xzit.de', target: '_blank', rel: 'noopener' }, 'maddy.xzit.de'))));
   const top = h('header', { class: 'topbar' }, h('button', { type: 'button', class: 'btn btn-icon d-lg-none', 'data-bs-toggle': 'offcanvas', 'data-bs-target': '#rail', 'aria-label': T('menu') }, icon('list')), h('div', { class: 'd-lg-none me-auto' }, brand()), menus(),
     h('a', { class: 'btn btn-icon', href: '#/profile', title: T('nav_profile') }, icon('person-circle'), h('span', { class: 'd-none d-sm-inline ms-2' }, App.me.name)),
     iconBtn('box-arrow-right', T('logout'), async () => { await post('logout'); App.me = null; start(); }));
@@ -83,7 +83,7 @@ function gate(body) {
   document.querySelectorAll('.modal, .modal-backdrop').forEach((m) => m.remove());
   document.body.removeAttribute('style');
   document.body.classList.remove('modal-open');
-  document.title = T('login') + ' – xzit maddy gui';
+  document.title = T('login') + ' – maddy xzitgui';
   // Routes of mail between servers, drawn as plain lines.
   const S = (t, a) => h(t, { ns: true, ...a });
   const lanes = h('svg', { viewBox: '0 0 600 800', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' });

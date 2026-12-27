@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/helper"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // certSource delivers the certificate and picks up renewals.
@@ -97,7 +97,7 @@ func selfSigned(path string) (*tls.Certificate, error) {
 	}
 	host, _ := os.Hostname()
 	sn, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
-	t := &x509.Certificate{SerialNumber: sn, Subject: pkix.Name{CommonName: host, Organization: []string{"xzit maddy gui"}},
+	t := &x509.Certificate{SerialNumber: sn, Subject: pkix.Name{CommonName: host, Organization: []string{"maddy xzitgui"}},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(0, 0, 820),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames: []string{host, "localhost"}}

@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // Counter holds the numbers of one day and one scope.
@@ -91,10 +91,16 @@ type Collector struct {
 	cur    month
 	dirty  bool
 	open   map[string]*pending
+	tries  map[string]authTry // failed logins by connection and user name
 	skip   int64
 	hist   []Event // not yet written
 	online bool
 	lastEv time.Time
+}
+
+type authTry struct {
+	mod string
+	at  time.Time
 }
 
 const dayFmt = "2006-01-02"
@@ -415,7 +421,7 @@ func (c *Collector) handle(t time.Time, msg string) {
 		} else {
 			to = append(to, p.rcpts...)
 		}
-		if !p.subm && !strings.HasPrefix(mod, "submission") {
+		if !p.subm && !strings.HasPrefix(mod, "submission") && !interrupted(why) {
 			target := ""
 			if len(to) > 0 {
 				target = to[0]
@@ -442,8 +448,32 @@ func (c *Collector) handle(t time.Time, msg string) {
 		c.count(t, "", func(x *Counter) { x.Deferred++ })
 		c.event(Event{Time: t, ID: f.MsgID, Kind: "deferred", To: []string{f.Rcpt}, Reason: why})
 	case "authentication failed":
-		c.count(t, util.NormAddr(f.Username), func(x *Counter) { x.AuthFail++ })
+		if !c.fallback(t, mod, f.SrcIP+" "+f.Username) {
+			c.count(t, util.NormAddr(f.Username), func(x *Counter) { x.AuthFail++ })
+		}
 	}
+}
+
+// interrupted reports whether a mail was not refused, but the connection broke
+// or fell silent while the other server was sending the content.
+func interrupted(why string) bool {
+	return strings.Contains(why, "I/O error while ") && (strings.Contains(why, ": read tcp ") || strings.HasSuffix(why, "EOF"))
+}
+
+// fallback reports whether a failed login repeats the previous one with another
+// method. Many mail programs send AUTHENTICATE and, if that fails, LOGIN on the
+// same connection. maddy logs both ("imap/sasl", "imap"), it counts as one.
+func (c *Collector) fallback(t time.Time, mod, key string) bool {
+	last, ok := c.tries[key]
+	if ok && last.mod != mod && t.Sub(last.at) < 10*time.Second {
+		delete(c.tries, key)
+		return true
+	}
+	if c.tries == nil || len(c.tries) > 1000 {
+		c.tries = map[string]authTry{}
+	}
+	c.tries[key] = authTry{mod, t}
+	return false
 }
 
 // Flush writes counters and history.
@@ -583,8 +613,11 @@ func (c *Collector) History(q, kind string, limit int) []Mail {
 				}
 				continue
 			}
+			if e.Kind == "rejected" && interrupted(e.Reason) {
+				e.Kind = "aborted"
+			}
 			m := Mail{Event: e, State: e.Kind}
-			if s, ok := later[e.ID]; ok && e.ID != "" && e.Kind != "rejected" {
+			if s, ok := later[e.ID]; ok && e.ID != "" && e.Kind != "rejected" && e.Kind != "aborted" {
 				m.State = s[0]
 				if s[0] != "delivered" {
 					m.Reason = s[1]

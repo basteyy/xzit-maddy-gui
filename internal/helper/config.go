@@ -30,23 +30,23 @@ type Config struct {
 }
 
 // DefaultConfigPath is where the installer puts the helper configuration.
-const DefaultConfigPath = "/etc/xzit-maddy-gui/helper.json"
+const DefaultConfigPath = "/etc/maddy-xzitgui/helper.json"
 
 // DefaultConfig returns the paths used on Ubuntu.
 func DefaultConfig() Config {
 	return Config{
-		Socket:     "/run/xzit-maddy-gui/helper.sock",
+		Socket:     "/run/maddy-xzitgui/helper.sock",
 		MaddyBin:   "/usr/local/bin/maddy",
 		MaddyConf:  "/etc/maddy/maddy.conf",
 		MaddyUser:  "maddy",
 		MaddyUnit:  "maddy.service",
 		RuntimeDir: "/run/maddy",
-		RulesDir:   "/etc/maddy/xzit-maddy-gui",
-		BackupDir:  "/var/backups/xzit-maddy-gui",
+		RulesDir:   "/etc/maddy/xzitgui",
+		BackupDir:  "/var/backups/maddy-xzitgui",
 		GUIUser:    "maddygui",
-		GUIUnit:    "xzit-maddy-gui.service",
-		GUIConf:    "/etc/xzit-maddy-gui/web/config.json",
-		GUIData:    "/var/lib/xzit-maddy-gui",
+		GUIUnit:    "maddy-xzitgui.service",
+		GUIConf:    "/etc/maddy-xzitgui/web/config.json",
+		GUIData:    "/var/lib/maddy-xzitgui",
 		Systemctl:  "/usr/bin/systemctl",
 		UFW:        "/usr/sbin/ufw",
 		SSHD:       "/usr/sbin/sshd",

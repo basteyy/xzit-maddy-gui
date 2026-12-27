@@ -6,11 +6,11 @@ import (
 )
 
 // Dir holds the files the GUI writes and maddy reads.
-const Dir = "/etc/maddy/xzit-maddy-gui"
+const Dir = "/etc/maddy/xzitgui"
 
 const (
-	markOpen  = "# >>> xzit maddy gui"
-	markClose = "# <<< xzit maddy gui"
+	markOpen  = "# >>> maddy xzitgui"
+	markClose = "# <<< maddy xzitgui"
 )
 
 // ErrLayout is returned when maddy.conf differs too much from the default
@@ -101,8 +101,23 @@ func IsIntegrated(f *File) bool {
 	return true
 }
 
-// Integrate adds the blocks for switches, aliases and forwarding.
+// Integrate adds the blocks for switches, aliases, forwarding and app
+// passwords. An unusual password source only costs the app passwords.
 func Integrate(f *File, dir string) (string, error) {
+	text, err := integrateRules(f, dir)
+	if err != nil {
+		return "", err
+	}
+	if f, err = Parse(text); err != nil {
+		return "", err
+	}
+	if t, err := integrateApp(f, dir); err == nil {
+		return t, nil
+	}
+	return text, nil
+}
+
+func integrateRules(f *File, dir string) (string, error) {
 	if IsIntegrated(f) {
 		return f.Src, nil
 	}
@@ -173,6 +188,8 @@ func Snippets(dir string) map[string]string {
 		"send":    strings.TrimSpace(sendBlock),
 		"forward": forwardBlock,
 		"aliases": "optional_step file " + dir + "/aliases",
+		"app":     strings.TrimSpace(appBlock(dir, "local_authdb")),
+		"app_use": "auth &" + appName,
 	}
 }
 

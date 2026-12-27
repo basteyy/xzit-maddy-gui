@@ -72,6 +72,59 @@ func TestCollector(t *testing.T) {
 	}
 }
 
+// A delivery that breaks off is not a refused mail.
+func TestInterrupted(t *testing.T) {
+	c := &Collector{Dir: t.TempDir(), Local: func(d string) bool { return d == "example.org" }, KeepDays: func() int { return 30 }, open: map[string]*pending{}}
+	now := time.Now()
+	c.switchTo(now)
+	for _, l := range []string{
+		`smtp: incoming message	{"msg_id":"a1","sender":"bob@example.net","src_host":"mx.example.net","src_ip":"203.0.113.4:50080"}`,
+		`smtp: RCPT ok	{"msg_id":"a1","rcpt":"anna@example.org"}`,
+		`smtp: DATA error	{"msg_id":"a1","reason":"I/O error while parsing header: read tcp 192.0.2.1:25-\u003e203.0.113.4:50080: i/o timeout"}`,
+		`smtp: aborted	{"msg_id":"a1"}`,
+		`smtp: incoming message	{"msg_id":"a2","sender":"bob@example.net","src_host":"mx.example.net","src_ip":"203.0.113.4:50081"}`,
+		`smtp: RCPT ok	{"msg_id":"a2","rcpt":"anna@example.org"}`,
+		`smtp: DATA error	{"msg_id":"a2","reason":"I/O error while writing buffer: write /var/lib/maddy/x: no space left on device"}`,
+	} {
+		c.handle(now, l)
+	}
+	c.Flush()
+	if n := c.cur.Days[now.Format(dayFmt)]["*"].Rejected; n != 1 {
+		t.Errorf("rejected %d, want 1", n)
+	}
+	a, r := c.History("", "aborted", 50), c.History("", "rejected", 50)
+	if len(a) != 1 || a[0].State != "aborted" || a[0].From != "bob@example.net" || len(a[0].To) != 1 || len(r) != 1 || r[0].ID != "a2" {
+		t.Errorf("aborted %+v, rejected %+v", a, r)
+	}
+}
+
+// A mail program that falls back to a second method on the same connection
+// counts once, every further attempt counts again.
+func TestAuthFallback(t *testing.T) {
+	c := &Collector{Dir: t.TempDir(), Local: func(string) bool { return false }, KeepDays: func() int { return 0 }, open: map[string]*pending{}}
+	now := time.Now()
+	c.switchTo(now)
+	for i, x := range []struct {
+		mod, src, user string
+		after          time.Duration
+		want           int64
+	}{
+		{"imap/sasl", "203.0.113.4:14622", "anna@example.org", 0, 1},
+		{"imap", "203.0.113.4:14622", "anna@example.org", 0, 1},
+		{"imap/sasl", "203.0.113.4:14635", "anna", time.Second, 2},
+		{"imap", "203.0.113.4:14635", "anna", time.Second, 2},
+		{"imap/sasl", "203.0.113.4:14635", "anna", 2 * time.Second, 3},
+		{"imap", "203.0.113.4:14635", "anna", time.Minute, 4},
+		{"submission/sasl", "203.0.113.4:20000", "anna", time.Minute, 5},
+		{"submission/sasl", "203.0.113.4:20000", "anna", time.Minute, 6},
+	} {
+		c.handle(now.Add(x.after), fmt.Sprintf("%s: authentication failed\t{\"reason\":\"x\",\"src_ip\":%q,\"username\":%q}", x.mod, x.src, x.user))
+		if n := c.cur.Days[now.Format(dayFmt)]["*"].AuthFail; n != x.want && now.Add(time.Minute).Day() == now.Day() {
+			t.Errorf("line %d: counted %d, want %d", i, n, x.want)
+		}
+	}
+}
+
 // A lost journal cursor must not count old messages twice.
 func TestLostCursor(t *testing.T) {
 	dir := t.TempDir()

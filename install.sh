@@ -1,11 +1,11 @@
 #!/bin/bash
-# Installs or updates xzit maddy gui on Ubuntu. See --help.
+# Installs or updates maddy xzitgui on Ubuntu. See --help.
 set -euo pipefail
 
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-app=/opt/xzit-maddy-gui
-etc=/etc/xzit-maddy-gui
-data=/var/lib/xzit-maddy-gui
+app=/opt/maddy-xzitgui
+etc=/etc/maddy-xzitgui
+data=/var/lib/maddy-xzitgui
 port='' admin='' admin_email='' with_maddy=ask host='' domain='' cert_email='' version=latest archive='' yes=0 integrate=1
 
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in de*) de=1 ;; *) de=0 ;; esac
@@ -16,7 +16,7 @@ die() { printf '\n%s\n' "$(t "$1" "$2")" >&2; exit 1; }
 
 usage() {
   cat <<U
-xzit maddy gui - web interface for the maddy mail server
+maddy xzitgui - web interface for the maddy mail server
 
   sudo ./install.sh [options]
 
@@ -77,11 +77,11 @@ case "$(uname -m)" in
   aarch64) arch=arm64 march=aarch64 ;;
   *) die "Diese Prozessorarchitektur wird nicht unterstützt: $(uname -m)" "Unsupported architecture: $(uname -m)" ;;
 esac
-bin=$src/bin/xzit-maddy-gui-linux-$arch
+bin=$src/bin/maddy-xzitgui-linux-$arch
 [ -f "$bin" ] || die "Programmdatei fehlt: $bin. Mit ./build.sh lässt sie sich selbst bauen." "Missing program file: $bin. You can build it with ./build.sh."
 
 update=0
-[ -x "$app/bin/xzit-maddy-gui" ] && [ -f "$etc/web/config.json" ] && update=1
+[ -x "$app/bin/maddy-xzitgui" ] && [ -f "$etc/web/config.json" ] && update=1
 
 say "1. Pakete installieren" "1. Installing packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -176,13 +176,13 @@ maddy_conf=/etc/maddy/maddy.conf
 # --- web interface ---
 
 say "3. Weboberfläche installieren" "3. Installing the web interface"
-systemctl stop xzit-maddy-gui.service xzit-maddy-gui-helper.service 2>/dev/null || true
-id maddygui >/dev/null 2>&1 || useradd -rU -s /usr/sbin/nologin -d "$data" -c "xzit maddy gui" maddygui
+systemctl stop maddy-xzitgui.service maddy-xzitgui-helper.service 2>/dev/null || true
+id maddygui >/dev/null 2>&1 || useradd -rU -s /usr/sbin/nologin -d "$data" -c "maddy xzitgui" maddygui
 install -d -m 0755 "$app" "$app/bin" "$etc"
 install -d -o maddygui -g maddygui -m 0700 "$etc/web" "$data"
-install -m 0755 "$bin" "$app/bin/xzit-maddy-gui"
+install -m 0755 "$bin" "$app/bin/maddy-xzitgui"
 install -m 0755 "$src/deploy/get-certificate" "$src/uninstall.sh" "$app/bin/"
-ln -sfn "$app/bin/xzit-maddy-gui" /usr/local/bin/xzit-maddy-gui
+ln -sfn "$app/bin/maddy-xzitgui" /usr/local/bin/maddy-xzitgui
 rm -rf "$app/web.new"
 cp -r "$src/web" "$app/web.new"
 chown -R root:root "$app/web.new"
@@ -194,7 +194,7 @@ rm -rf "$app/web.old"
 [ -f "$src/LICENSE" ] && install -m 0644 "$src/LICENSE" "$app/LICENSE"
 
 if [ ! -f "$etc/helper.json" ]; then
-  jq -n --arg b "$maddy_bin" --arg c "$maddy_conf" --arg u "$maddy_user" --arg r "$(dirname "$maddy_conf")/xzit-maddy-gui" \
+  jq -n --arg b "$maddy_bin" --arg c "$maddy_conf" --arg u "$maddy_user" --arg r "$(dirname "$maddy_conf")/xzitgui" \
     '{maddy_bin: $b, maddy_conf: $c, maddy_user: $u, rules_dir: $r}' > "$etc/helper.json"
   chmod 0600 "$etc/helper.json"
 fi
@@ -210,8 +210,18 @@ chown maddygui:maddygui "$etc/web/config.json"
 chmod 0600 "$etc/web/config.json"
 port=$(jq -r '.port // 8088' "$etc/web/config.json")
 
-"$app/bin/xzit-maddy-gui" minify
-install -m 0644 "$src/deploy/xzit-maddy-gui.service" "$src/deploy/xzit-maddy-gui-helper.service" /etc/systemd/system/
+"$app/bin/maddy-xzitgui" minify
+install -m 0644 "$src/deploy/maddy-xzitgui.service" "$src/deploy/maddy-xzitgui-helper.service" /etc/systemd/system/
+# maddy logs a message about a missing alias file at every start.
+if [ ! -e /etc/maddy/aliases ] && grep -q '/etc/maddy/aliases' "$maddy_conf"; then
+  install -m 0640 -o root -g "$(id -gn "$maddy_user")" /dev/null /etc/maddy/aliases || true
+fi
+# maddy.service expects mode 755 for /etc/maddy and logs a warning at every
+# start. The stricter mode is intended, so the unit is told about it.
+if [ "$(stat -c %a /etc/maddy 2>/dev/null)" = 750 ] && [ "$(unit_get ConfigurationDirectory || true)" = maddy ] && [ -z "$(unit_get ConfigurationDirectoryMode || true)" ]; then
+  mkdir -p /etc/systemd/system/maddy.service.d
+  printf '[Service]\nConfigurationDirectoryMode=0750\n' > /etc/systemd/system/maddy.service.d/xzitgui.conf
+fi
 systemctl daemon-reload
 
 say "4. Mit maddy verbinden" "4. Connecting to maddy"
@@ -219,8 +229,8 @@ if [ "$integrate" = 1 ]; then
   if [ "$new_maddy" = 1 ]; then
     systemctl enable --now maddy.service >/dev/null 2>&1 || true
   fi
-  if out=$("$app/bin/xzit-maddy-gui" integrate 2>&1); then
-    info "maddy.conf enthält die Schalter und Aliase" "maddy.conf contains the switches and aliases"
+  if out=$("$app/bin/maddy-xzitgui" integrate 2>&1); then
+    info "maddy.conf enthält Schalter, Aliase und App-Passwörter" "maddy.conf contains switches, aliases and app passwords"
   else
     info "maddy.conf wurde nicht geändert: $out" "maddy.conf was not changed: $out"
     info "Das lässt sich später unter Einstellungen, Mailserver nachholen." "You can do this later under Settings, Mail server."
@@ -241,19 +251,29 @@ if [ "$new_maddy" = 1 ]; then
   fi
 fi
 
+# maddy ignores every reload after the first one, so changes may still be pending.
+started=$(date -d "$(LC_ALL=C TZ=UTC systemctl show maddy.service --property=ActiveEnterTimestamp --value 2>/dev/null)" +%s 2>/dev/null || echo 0)
+if systemctl is-active --quiet maddy.service && [ "$started" -gt 0 ] && [ "$(stat -c %Y "$maddy_conf")" -gt $((started + 2)) ]; then
+  if systemctl restart maddy.service; then
+    info "maddy neu gestartet, weil maddy.conf neuer war als der laufende Dienst" "Restarted maddy, because maddy.conf was newer than the running service"
+  else
+    info "maddy startet nicht. Grund: journalctl -u maddy" "maddy does not start. Reason: journalctl -u maddy"
+  fi
+fi
+
 say "5. Adminkonto und Start" "5. Admin account and start"
 password=''
 if [ ! -s "$data/admins.json" ]; then
   [ -n "$admin" ] || ask admin "Name des ersten Superadmins" "Name of the first superadmin" admin
-  out=$(printf '\n' | "$app/bin/xzit-maddy-gui" admin create "$admin" --email "$admin_email" 2>/dev/null) || die "Adminkonto konnte nicht angelegt werden." "Could not create the admin account."
+  out=$(printf '\n' | "$app/bin/maddy-xzitgui" admin create "$admin" --email "$admin_email" 2>/dev/null) || die "Adminkonto konnte nicht angelegt werden." "Could not create the admin account."
   password=$(sed -n 's/^Password: //p' <<<"$out")
 fi
 if ufw status | grep -q '^Status: active' && [ "$(jq -r '.listen // ""' "$etc/web/config.json")" != 127.0.0.1 ]; then
-  ufw allow "$port/tcp" comment 'xzit maddy gui' >/dev/null
+  ufw allow "$port/tcp" comment 'maddy xzitgui' >/dev/null
   info "ufw: Port $port geöffnet" "ufw: opened port $port"
 fi
-systemctl enable xzit-maddy-gui-helper.service xzit-maddy-gui.service >/dev/null 2>&1
-systemctl restart xzit-maddy-gui-helper.service xzit-maddy-gui.service
+systemctl enable maddy-xzitgui-helper.service maddy-xzitgui.service >/dev/null 2>&1
+systemctl restart maddy-xzitgui-helper.service maddy-xzitgui.service
 
 name=$("$maddy_bin" version >/dev/null 2>&1 && sed -n 's/^\$(hostname) = *//p' "$maddy_conf" | head -n1)
 say "Fertig." "Done."

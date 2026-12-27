@@ -1,7 +1,7 @@
-# xzit maddy gui
+# maddy xzitgui
 
 Weboberfläche für den Mailserver [maddy](https://maddy.email) unter Ubuntu, auf Deutsch und Englisch, hell und dunkel.
-Projektseite: <https://maddy-gui.xzit.de> · Lizenz: GPLv3 · [English manual](README.md)
+Projektseite: <https://maddy.xzit.de> · Lizenz: GPLv3 · [English manual](README.md)
 
 Du verwaltest damit Postfächer, Aliase, Domains, DKIM, DNS, Statistik, Warteschlange, Firewall und Backups im Browser. Die Oberfläche läuft auf Port 8088 mit HTTPS.
 
@@ -29,15 +29,15 @@ Du verwaltest damit Postfächer, Aliase, Domains, DKIM, DNS, Statistik, Wartesch
 ## Installation
 
 ```bash
-curl -fLO https://maddy-gui.xzit.de/download/xzit-maddy-gui-1.0.0.zip
-sudo apt install -y unzip && unzip xzit-maddy-gui-1.0.0.zip
-cd xzit-maddy-gui-1.0.0
+curl -fLO https://maddy.xzit.de/download/maddy-xzitgui-1.0.0.zip
+sudo apt install -y unzip && unzip maddy-xzitgui-1.0.0.zip
+cd maddy-xzitgui-1.0.0
 sudo ./install.sh
 ```
 
 Das Skript fragt nach allem, was es nicht selbst herausfindet. Am Ende zeigt es Adresse, Namen und Startpasswort des ersten Superadmins.
 
-**maddy ist schon installiert:** Postfächer, Mails und Einstellungen bleiben unverändert. Das Skript ergänzt `maddy.conf` um die Zeilen für Schalter und Aliase. maddy prüft die neue Fassung vorher, die alte liegt danach in `/etc/maddy/xzit-maddy-gui/conf-history/`. Mit `--no-integrate` lässt das Skript die Datei in Ruhe.
+**maddy ist schon installiert:** Postfächer, Mails und Einstellungen bleiben unverändert. Das Skript ergänzt `maddy.conf` um die Zeilen für Schalter, Aliase und App-Passwörter. maddy prüft die neue Fassung vorher, die alte liegt danach in `/etc/maddy/xzitgui/conf-history/`. Mit `--no-integrate` lässt das Skript die Datei in Ruhe.
 
 **Frischer Server ohne Rückfragen:**
 
@@ -62,7 +62,7 @@ sudo ./install.sh --yes --with-maddy \
 Das Zertifikat kannst du auch später holen:
 
 ```bash
-sudo /opt/xzit-maddy-gui/bin/get-certificate mail.example.org du@example.org
+sudo /opt/maddy-xzitgui/bin/get-certificate mail.example.org du@example.org
 ```
 
 ## Erste Schritte
@@ -77,6 +77,14 @@ sudo /opt/xzit-maddy-gui/bin/get-certificate mail.example.org du@example.org
 
 ## Funktionen im Einzelnen
 
+### Passwörter und App-Passwörter
+
+- Ein geändertes Postfach-Passwort gilt sofort. maddy liest es bei jeder Anmeldung neu, ein Neustart ist nicht nötig.
+- Zusätzlich kann jedes Postfach bis zu 10 App-Passwörter haben, zum Beispiel eines pro Gerät. Du legst sie unter **Postfächer** über das Handy-Symbol an. Geht ein Gerät verloren, löschst du nur dessen Passwort.
+- Ein App-Passwort gilt für Empfang und Versand (IMAP und SMTP) genau eines Postfachs. Gib es mit den Bindestrichen ein.
+- Neue und gelöschte App-Passwörter wirken innerhalb von 30 Sekunden. Eine schon offene Verbindung endet erst, wenn das Gerät sie trennt oder maddy neu startet.
+- Änderst du das Postfach-Passwort, bleiben die App-Passwörter gültig. Löschst du das Postfach, verschwinden sie mit.
+
 ### Empfang und Versand schalten
 
 Es gibt die Schalter für den ganzen Server, pro Domain und pro Postfach.
@@ -86,7 +94,7 @@ Es gibt die Schalter für den ganzen Server, pro Domain und pro Postfach.
 | Ganzer Server | vorübergehende Absage (451), fremde Server versuchen es erneut | vorübergehende Absage (451) |
 | Domain oder Postfach | endgültige Absage (550), der Absender erhält eine Fehlermeldung | endgültige Absage (550) |
 
-- Die Änderung gilt sofort. maddy lädt dafür seine Konfiguration neu, Verbindungen bleiben bestehen. Ältere maddy-Versionen als 0.9 werden neu gestartet.
+- maddy übernimmt die Änderung innerhalb von 30 Sekunden. Es wird dafür nicht neu gestartet, Verbindungen bleiben bestehen.
 - „Versand aus“ hindert Postfächer am Abschicken. Mails, die schon in der Warteschlange liegen, und Weiterleitungen gehen trotzdem hinaus. Lösche sie bei Bedarf unter **Warteschlange**.
 - Ist der Versand eines Postfachs aus, sind auch alle Aliase gesperrt, die darauf zeigen. Bei einem gemeinsamen Alias kann dann niemand mit dieser Absenderadresse senden.
 - Ist der Empfang eines Postfachs aus, bekommen die übrigen Ziele eines gemeinsamen Alias ihre Mails weiterhin.
@@ -121,7 +129,7 @@ Die Seite verwaltet `ufw`. Beim Einschalten bleiben die Ports von SSH und der Ob
 
 ### Backups
 
-Ein Backup enthält Konfiguration, Zugänge, Aliase, DKIM-Schlüssel, die Daten der Oberfläche und auf Wunsch alle Mails. Es liegt in `/var/backups/xzit-maddy-gui/`. Lade es zusätzlich herunter, denn bei einem Plattenschaden ist es sonst mit verloren.
+Ein Backup enthält Konfiguration, Zugänge, Aliase, DKIM-Schlüssel, die Daten der Oberfläche und auf Wunsch alle Mails. Es liegt in `/var/backups/maddy-xzitgui/`. Lade es zusätzlich herunter, denn bei einem Plattenschaden ist es sonst mit verloren.
 
 - Automatische Backups starten nach 02:30 Uhr.
 - Beim Wiederherstellen legt die Oberfläche den bisherigen Stand unter `/var/lib/maddy/before-restore-…` und `/etc/maddy/.before-restore-…` ab. Lösche diese Ordner, wenn alles funktioniert.
@@ -153,23 +161,23 @@ Der Proxy muss den `Host`-Header weitergeben, sonst lehnt die Oberfläche Änder
 Bootstrap liegt unverändert in `web/vendor/bootstrap/`. Alle Anpassungen stehen in `web/css/custom.css`, Farben als CSS-Variablen am Anfang der Datei. Symbole und Schriften liegen ebenfalls lokal.
 
 - **Kleine Änderungen:** unter **Einstellungen, Oberfläche, Eigenes CSS**. Sie überstehen Updates und werden automatisch minimiert. Beispiel für eine andere Hauptfarbe: `:root { --x-key: #7a1f5c; --x-key-hover: #5e1747; }`
-- **Dateien bearbeiten:** in `/opt/xzit-maddy-gui/web/`. Schalte vorher **Minimierte Dateien ausliefern** aus, um Änderungen direkt zu sehen, und klicke am Schluss auf **Neu minimieren**. Ein Update überschreibt diese Dateien.
+- **Dateien bearbeiten:** in `/opt/maddy-xzitgui/web/`. Schalte vorher **Minimierte Dateien ausliefern** aus, um Änderungen direkt zu sehen, und klicke am Schluss auf **Neu minimieren**. Ein Update überschreibt diese Dateien.
 - **Weitere Dateien:** in `web/assets.json` eintragen. Die Reihenfolge dort ist die Ladereihenfolge.
 - **Texte und Sprachen:** alle Texte stehen in `web/js/i18n.js`.
 
 ## Kommandozeile
 
 ```text
-sudo xzit-maddy-gui admin list
-sudo xzit-maddy-gui admin create NAME --role admin --email ADRESSE
-sudo xzit-maddy-gui admin passwd NAME        neues Passwort setzen
-sudo xzit-maddy-gui admin reset-2fa NAME     zweiten Faktor abschalten
-sudo xzit-maddy-gui admin enable NAME        gesperrtes Konto freigeben
-sudo xzit-maddy-gui admin delete NAME
-sudo xzit-maddy-gui integrate                Zeilen in maddy.conf einfügen
-sudo xzit-maddy-gui minify                   CSS und JavaScript neu minimieren
-sudo xzit-maddy-gui backup [--no-mail]
-sudo xzit-maddy-gui restore DATEI [--with-gui]
+sudo maddy-xzitgui admin list
+sudo maddy-xzitgui admin create NAME --role admin --email ADRESSE
+sudo maddy-xzitgui admin passwd NAME        neues Passwort setzen
+sudo maddy-xzitgui admin reset-2fa NAME     zweiten Faktor abschalten
+sudo maddy-xzitgui admin enable NAME        gesperrtes Konto freigeben
+sudo maddy-xzitgui admin delete NAME
+sudo maddy-xzitgui integrate                Zeilen in maddy.conf einfügen
+sudo maddy-xzitgui minify                   CSS und JavaScript neu minimieren
+sudo maddy-xzitgui backup [--no-mail]
+sudo maddy-xzitgui restore DATEI [--with-gui]
 ```
 
 **Ausgesperrt?** `admin passwd` setzt das Passwort neu, `admin reset-2fa` entfernt den zweiten Faktor.
@@ -178,51 +186,85 @@ sudo xzit-maddy-gui restore DATEI [--with-gui]
 
 **Update:** neue ZIP-Datei entpacken und `sudo ./install.sh` ausführen. Konten, Einstellungen und Statistik bleiben erhalten.
 
-**Deinstallation:** `sudo /opt/xzit-maddy-gui/bin/uninstall.sh`, mit `--purge` auch Konten und Einstellungen. maddy, Postfächer, Aliase und Backups bleiben. Die Zeilen in `maddy.conf` stören nicht. Willst du sie entfernen, kopiere die passende Fassung aus `/etc/maddy/xzit-maddy-gui/conf-history/` zurück und starte maddy neu.
+**Deinstallation:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, mit `--purge` auch Konten und Einstellungen. maddy, Postfächer, Aliase und Backups bleiben. Die Zeilen in `maddy.conf` stören nicht. Willst du sie entfernen, kopiere die passende Fassung aus `/etc/maddy/xzitgui/conf-history/` zurück und starte maddy neu.
 
 ## Wenn etwas nicht klappt
 
 | Problem | Lösung |
 |---|---|
-| Seite nicht erreichbar | `systemctl status xzit-maddy-gui`, danach Port in der Firewall des Serveranbieters freigeben |
-| „Der Hilfsdienst läuft nicht“ | `systemctl restart xzit-maddy-gui-helper`, Grund mit `journalctl -u xzit-maddy-gui-helper` |
+| Seite nicht erreichbar | `systemctl status maddy-xzitgui`, danach Port in der Firewall des Serveranbieters freigeben |
+| „Der Hilfsdienst läuft nicht“ | `systemctl restart maddy-xzitgui-helper`, Grund mit `journalctl -u maddy-xzitgui-helper` |
 | „maddy hat die neue Konfiguration abgelehnt“ | Die Meldung nennt den Grund, oft ein fehlendes Zertifikat. Prüfe mit `sudo -u maddy maddy verify-config` |
 | „maddy.conf weicht vom üblichen Aufbau ab“ | Unter **Einstellungen, Mailserver** stehen die Abschnitte zum Einfügen von Hand |
+| „maddy läuft noch mit der alten Fassung“ | `maddy.conf` wurde nach dem Start geändert. Drücke in der Übersicht auf **Neu starten**. `systemctl reload maddy` genügt nicht: maddy bis 0.9.8 beachtet nur den ersten Reload nach einem Start |
 | Statistik bleibt leer | maddy muss nach stderr oder syslog protokollieren. Das ist der Standard. Prüfe eine Zeile `log` in `maddy.conf` |
 | Mails kommen nicht hinaus | **Warteschlange** zeigt den Grund. Bei Zeitüberschreitungen sperrt der Anbieter meist Port 25 |
-| „Zu viele Fehlversuche“ | 15 Minuten warten oder `sudo systemctl restart xzit-maddy-gui` |
+| Mailprogramme bekommen auf Port 465 keine Antwort, oder im Protokoll steht `DATA error … i/o timeout` | Siehe [Große Pakete kommen nicht an](#große-pakete-kommen-nicht-an) |
+| „Zu viele Fehlversuche“ | 15 Minuten warten oder `sudo systemctl restart maddy-xzitgui` |
+
+### Große Pakete kommen nicht an
+
+Manche Anbieter leiten den Verkehr durch einen DDoS-Schutz, der Pakete voller Größe still verwirft. Anmeldung und kurze Befehle klappen dann, aber Mails bleiben beim Empfang hängen, und neuere Programme bekommen auf Port 465 und 993 keine Antwort.
+
+Teste von einem anderen Rechner aus:
+
+```bash
+curl -v --max-time 10 smtps://mail.example.org:465
+curl -v --max-time 10 --curves X25519 smtps://mail.example.org:465
+```
+
+Den Empfang auf Port 25 prüfst du getrennt, am besten von dem Server aus, dessen Mails hängen bleiben. Der Befehl schickt ein kleines und ein großes Paket, aber keine Mail:
+
+```bash
+for n in 10 3000; do timeout 25 bash -c '
+exec 3<>/dev/tcp/mail.example.org/25 && read -t 10 -u 3 x && printf "NOOP %0'$n'd\r\n" 0 >&3 && read -t 10 -u 3 x &&
+echo "'$n' Zeichen: Antwort ${x:0:3}"' || echo "$n Zeichen: KEINE Antwort"; done
+```
+
+- **Nur der zweite curl-Befehl zeigt eine Zeile mit `220`, oder nur 10 Zeichen bekommen eine Antwort:** Große Pakete gehen verloren. Der folgende Block verkleinert sie dauerhaft. Führe ihn auf dem Mailserver aus und melde das Problem deinem Anbieter.
+- **Beide curl-Befehle bleiben nach „Client hello“ hängen:** Die Firewall des Anbieters filtert den Port. Er darf dort nicht als „SSH“ oder ein anderer Dienst eingetragen sein.
+
+```bash
+DEV=$(ip -o route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+printf '[Unit]\nDescription=MTU 1400\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/ip link set dev %s mtu 1400\n\n[Install]\nWantedBy=multi-user.target\n' "$DEV" | sudo tee /etc/systemd/system/mtu-1400.service
+sudo systemctl enable --now mtu-1400.service
+```
+
+Rückgängig machst du es mit `sudo systemctl disable mtu-1400.service` und einem Neustart des Servers.
 
 ## Aufbau und Sicherheit
 
 ```text
-Browser ── HTTPS 8088 ──> xzit-maddy-gui (Benutzer maddygui, keine Root-Rechte)
+Browser ── HTTPS 8088 ──> maddy-xzitgui (Benutzer maddygui, keine Root-Rechte)
                               │ Unix-Socket, nur für maddygui
                               v
-                          xzit-maddy-gui-helper (root, feste Liste von Aktionen)
+                          maddy-xzitgui-helper (root, feste Liste von Aktionen)
                               │
                               v
                           maddy, systemctl, ufw, sqlite3
 ```
 
-- Passwörter der Admins: PBKDF2-SHA-256 mit 600.000 Runden. Postfach-Passwörter speichert maddy selbst mit bcrypt.
+- Passwörter der Admins: PBKDF2-SHA-256 mit 600.000 Runden. Postfach-Passwörter speichert maddy selbst mit bcrypt. App-Passwörter sind zufällig erzeugt (90 Bit) und liegen ebenfalls nur als bcrypt-Hash auf dem Server.
 - Sitzungen: Cookie mit `HttpOnly`, `Secure` und `SameSite=Strict`, dazu CSRF-Schutz und eine strenge Content Security Policy
 - Anmeldung: Sperre für 15 Minuten nach 5 Fehlversuchen pro Konto und IP-Adresse oder 20 pro IP-Adresse
 - Wer die Weboberfläche vollständig übernimmt, kann die Mail verwalten und Backups auslesen, bekommt aber keine beliebigen Root-Befehle. Öffne den Port deshalb nur für die Adressen, die ihn brauchen, zum Beispiel mit einer Firewall-Regel „nur von dieser IP“.
 
 | Pfad | Inhalt |
 |---|---|
-| `/opt/xzit-maddy-gui/` | Programm und Webdateien |
-| `/etc/xzit-maddy-gui/web/config.json` | Einstellungen der Oberfläche |
-| `/etc/xzit-maddy-gui/helper.json` | Pfade für den Hilfsdienst, nur für root |
-| `/var/lib/xzit-maddy-gui/` | Adminkonten, Statistik, Änderungsprotokoll |
-| `/etc/maddy/xzit-maddy-gui/` | Aliase, Schalter, frühere Fassungen von `maddy.conf` |
-| `/var/backups/xzit-maddy-gui/` | Backups |
+| `/opt/maddy-xzitgui/` | Programm und Webdateien |
+| `/etc/maddy-xzitgui/web/config.json` | Einstellungen der Oberfläche |
+| `/etc/maddy-xzitgui/helper.json` | Pfade für den Hilfsdienst, nur für root |
+| `/var/lib/maddy-xzitgui/` | Adminkonten, Statistik, Änderungsprotokoll |
+| `/etc/maddy/xzitgui/` | Aliase, Schalter, App-Passwörter, frühere Fassungen von `maddy.conf` |
+| `/var/backups/maddy-xzitgui/` | Backups |
 
 **Selbst bauen:** Mit Go ab 1.24 erzeugt `./build.sh` beide Programmdateien neu. Weitere Pakete sind nicht nötig.
 
 ## Bekannte Grenzen
 
-- Version 1.0.0 wurde mit dem Konfigurationsparser, dem Datenbankschema und dem Protokollformat von maddy 0.9.8 in einem Prüfstand getestet, aber noch nicht auf einem laufenden Mailserver. Probiere sie zuerst auf einem Testserver aus und mache vorher ein Backup.
+- Installation, Einbindung in `maddy.conf` und Start liefen auf einem echten Ubuntu-Server mit maddy 0.9.8. Die Anmeldung mit App-Passwörtern wurde mit dem Originalcode von maddy 0.9.8 geprüft. Die übrigen Funktionen wurden bisher nur in einem Prüfstand mit dem Konfigurationsparser, dem Datenbankschema und dem Protokollformat von maddy 0.9.8 getestet. Mache vor größeren Änderungen ein Backup.
+- App-Passwörter setzen voraus, dass die Postfach-Passwörter in `auth.pass_table` liegen, wie es bei maddy üblich ist. Mit PAM oder LDAP gibt es sie nicht.
+- Neue und gelöschte Domains, neue DKIM-Schlüssel, die Einbindung in `maddy.conf` und „Erneut versuchen“ in der Warteschlange starten maddy neu. Offene Verbindungen brechen dabei ab, Mailprogramme verbinden sich von selbst wieder.
 - Backups und Postfachgrößen funktionieren nur mit SQLite, nicht mit PostgreSQL.
 - Domains mit Umlauten gibst du in der Form `xn--…` ein.
 - Steht in einer von Hand gepflegten Aliasliste ein gesperrtes Postfach, wird nur dessen Kopie verworfen.

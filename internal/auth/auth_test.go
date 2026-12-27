@@ -62,8 +62,8 @@ func TestQRFiles(t *testing.T) {
 		t.Skip("QR_OUT not set")
 	}
 	for name, s := range map[string]string{
-		"short": "HELLO", "uri": TOTPURI("xzit maddy gui", "admin@mail.example.org", NewTOTPSecret()),
-		"long": TOTPURI("xzit maddy gui mail.a-very-long-hostname.example.org", "administrator-with-a-long-name@example.org", NewTOTPSecret()) + "&algorithm=SHA1&digits=6&period=30&x=012345678901234567890123456789012345678901234567890123456789",
+		"short": "HELLO", "uri": TOTPURI("maddy xzitgui", "admin@mail.example.org", NewTOTPSecret()),
+		"long": TOTPURI("maddy xzitgui mail.a-very-long-hostname.example.org", "administrator-with-a-long-name@example.org", NewTOTPSecret()) + "&algorithm=SHA1&digits=6&period=30&x=012345678901234567890123456789012345678901234567890123456789",
 	} {
 		svg, err := QRSVG(s)
 		if err != nil {

@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 var backupRe = regexp.MustCompile(`^maddy-\d{8}-\d{6}(-auto|-upload)?(-config)?\.tar\.gz$`)
@@ -116,7 +116,7 @@ func (h *Helper) makeBackup(ctx context.Context, r BackupReq) error {
 	if err := os.MkdirAll(h.c.BackupDir, 0o700); err != nil {
 		return err
 	}
-	tmpDir, err := os.MkdirTemp(in.StateDir, ".xzit-maddy-gui-backup-")
+	tmpDir, err := os.MkdirTemp(in.StateDir, ".xzitgui-backup-")
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (h *Helper) makeBackup(ctx context.Context, r BackupReq) error {
 		})
 	}
 	if err := addTree(filepath.Dir(h.c.MaddyConf), "conf", func(rel string) bool {
-		return strings.HasSuffix(rel, ".xzit-maddy-gui-new") || strings.HasSuffix(rel, "conf-history") || strings.HasPrefix(rel, ".before-restore-")
+		return strings.HasSuffix(rel, ".xzitgui-new") || strings.HasSuffix(rel, "conf-history") || strings.HasPrefix(rel, ".before-restore-")
 	}); err != nil {
 		return err
 	}
@@ -322,7 +322,7 @@ func readManifest(p string) (manifest, error) {
 	var m manifest
 	err := eachEntry(p, func(hd *tar.Header, r io.Reader) error {
 		if hd.Name != "manifest.json" {
-			return errors.New("not a backup of xzit maddy gui")
+			return errors.New("not a backup of maddy xzitgui")
 		}
 		if err := json.NewDecoder(io.LimitReader(r, 4<<20)).Decode(&m); err != nil {
 			return err
@@ -411,7 +411,7 @@ func (h *Helper) restore(ctx context.Context, file string, gui bool) (err error)
 	if err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(in.StateDir, ".xzit-maddy-gui-restore-")
+	stage, err := os.MkdirTemp(in.StateDir, ".xzitgui-restore-")
 	if err != nil {
 		return err
 	}

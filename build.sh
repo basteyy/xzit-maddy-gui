@@ -8,8 +8,8 @@ go vet ./...
 go test ./...
 for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X github.com/basteyy/xzit-maddy-gui/internal/util.Version=$version" \
-    -o "bin/xzit-maddy-gui-linux-$arch" .
+    -ldflags "-s -w -X xzit.de/maddy-xzitgui/internal/util.Version=$version" \
+    -o "bin/maddy-xzitgui-linux-$arch" .
 done
-(cd bin && sha256sum xzit-maddy-gui-linux-* > SHA256SUMS)
+(cd bin && sha256sum maddy-xzitgui-linux-* > SHA256SUMS)
 ls -l bin

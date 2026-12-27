@@ -24,6 +24,7 @@ Pages.overview = async (el, reload) => {
   add(el, [pagehead(T('nav_overview'), tools),
     st.conf_error && note('bad-note', T('conf_bad', { e: st.conf_error })),
     !st.conf_error && !c.integrated && note('warn-note', T('need_int'), ' ', isSuper() ? h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server' }, T('need_int_btn'))) : T('need_int_super')),
+    st.stale && note('warn-note', T('conf_stale'), h('div', {}, btn(T('srv_restart'), act('restart'), { cls: 'btn-primary' }))),
     !d.stats.online && note('warn-note', T('journal_off')),
     h('section', { class: 'panel flow' },
       h('div', { class: 'flow-end' }, icon('cloud'), T('internet')), pipe('recv', 'in', d.recv_off, n.recv),
@@ -36,10 +37,46 @@ Pages.overview = async (el, reload) => {
 };
 
 // --- mailboxes ---
-function clientInfo(address, host, pw) {
+function clientTable(address, host, pw) {
   const row = (l, v, extra) => h('tr', {}, h('td', { class: 'soft ps-0' }, l), h('td', {}, h('span', { class: 'mono' }, v), extra && h('div', { class: 'soft' }, extra)), h('td', { class: 'text-end pe-0' }, copyBtn(v)));
-  dialog({ title: T('mb_client') + ' ' + address, body: [h('p', {}, T('mb_client_t')), pw && note('warn-note', T('mb_pw_once')),
-    h('table', { class: 'table' }, h('tbody', {}, row(T('login_name'), address), pw && row(T('password'), pw), row(T('mb_imap'), host, T('mb_client_ssl', { p: 993 })), row(T('mb_smtp'), host, T('mb_client_ssl', { p: 465 }))))] });
+  return h('table', { class: 'table' }, h('tbody', {}, row(T('login_name'), address), pw && row(T('password'), pw), row(T('mb_imap'), host, T('mb_client_ssl', { p: 993 })), row(T('mb_smtp'), host, T('mb_client_ssl', { p: 465 }))));
+}
+function clientInfo(address, host, pw) {
+  dialog({ title: T('mb_client') + ' ' + address, body: [h('p', {}, T('mb_client_t')), pw && note('warn-note', T('mb_pw_once')), clientTable(address, host, pw)] });
+}
+
+// App passwords: one per device, each can be removed on its own.
+function appPasswords(m, d, reload) {
+  let changed = false;
+  const body = h('div', {});
+  const box = h('div', { class: 'note bad-note', role: 'alert', hidden: true });
+  const run = async (f) => { box.hidden = true; try { await f(); changed = true; } catch (e) { box.textContent = errText(e); box.hidden = false; } };
+  const row = (p) => {
+    const el = h('li', {});
+    const plain = () => el.replaceChildren(h('div', { class: 'grow' }, h('strong', { class: 'text-break' }, p.name), h('div', { class: 'soft small' }, T('app_since', { t: dateTime(p.created), n: p.by || '–' }))), iconBtn('trash', T('app_del', { n: p.name }), confirm, true));
+    const confirm = () => {
+      const yes = btn(T('del'), () => run(async () => { await post('mailboxes/apps/delete', { id: p.id }); m.apps = m.apps.filter((x) => x !== p); draw(); toast(T('app_deleted', { n: p.name })); }), { cls: 'btn-danger' });
+      el.replaceChildren(h('div', { class: 'grow' }, T('app_del_q', { n: p.name })), btn(T('cancel'), plain, { cls: 'btn-plain' }), yes);
+      yes.focus();
+    };
+    plain();
+    return el;
+  };
+  const draw = (fresh) => {
+    const name = input({ maxlength: 60, placeholder: T('app_name_ph'), autofocus: true });
+    const make = btn(T('app_new'), () => run(async () => { const p = await post('mailboxes/apps', { address: m.address, name: name.value }); m.apps.push(p); draw(p); }), { cls: 'btn-primary' });
+    name.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); make.click(); } });
+    body.replaceChildren(...[
+      fresh ? note('', h('strong', {}, T('app_made', { n: fresh.name })), h('div', { class: 'app-pw' }, h('span', { class: 'mono' }, fresh.password), copyBtn(fresh.password)), h('div', {}, T('app_once'))) : h('p', {}, T('app_t')),
+      m.apps.length > 0 && h('ul', { class: 'app-list' }, m.apps.map(row)), box,
+      fresh ? [h('h3', { class: 'h6 mt-4' }, T('app_rest')), clientTable(m.address, d.hostname), h('div', { class: 'mb-3' }, btn(T('app_more'), () => draw(), { icon: 'plus-lg' }))]
+        : m.apps.length < 10 ? field(T('app_name'), h('div', { class: 'input-group' }, name, make)) : h('p', { class: 'soft' }, T('err_app_limit')),
+      h('p', { class: 'soft small mb-0' }, T('app_when')),
+    ].flat().filter(Boolean));
+  };
+  if (d.apps_ready) draw();
+  else body.append(note('warn-note', T('app_need'), isSuper() ? h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server', onclick: () => dlg.hide() }, T('need_int_btn'))) : h('div', {}, T('need_int_super'))));
+  const dlg = dialog({ title: T('app_title') + ' ' + m.address, body, onclose: () => { if (changed) reload(); } });
 }
 
 Pages.mailboxes = async (el, reload) => {
@@ -91,9 +128,10 @@ Pages.mailboxes = async (el, reload) => {
     list.replaceChildren(table([[T('address'), ''], [T('mb_msgs'), 'num'], [T('mb_size'), 'num'], [T('recv'), ''], [T('send'), ''], ['', 'acts']],
       rows.map((m) => [
         [h('strong', { class: 'text-break' }, m.address), m.aliases.length ? h('div', { class: 'soft small' }, T('mb_aliases', { l: m.aliases.join(', ') })) : null,
+          m.apps.length ? h('div', { class: 'soft small' }, T(m.apps.length === 1 ? 'app_count1' : 'app_count', { n: m.apps.length })) : null,
           !m.login && h('div', { class: 'tag warn' }, T('mb_nologin')), !m.storage && h('div', { class: 'tag warn' }, T('mb_nostore'))],
         d.usage ? num(m.messages) : '–', d.usage ? bytes(m.bytes) : '–', sw('recv', m), sw('send', m),
-        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), iconBtn('trash', T('del'), () => remove(m), true)],
+        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), m.login && iconBtn('phone', T('app_title'), () => appPasswords(m, d, reload)), iconBtn('trash', T('del'), () => remove(m), true)],
       ])));
   };
   search.addEventListener('input', draw);
@@ -161,7 +199,7 @@ Pages.domains = async (el, reload) => {
 };
 
 // --- statistics ---
-const KINDS = { received: 'good', delivered: 'good', sent: '', deferred: 'warn', spam: 'warn', bounced: 'bad', rejected: 'bad' };
+const KINDS = { received: 'good', delivered: 'good', sent: '', deferred: 'warn', spam: 'warn', bounced: 'bad', rejected: 'bad', aborted: 'warn' };
 Pages.stats = async (el) => {
   const range = select([['7', T('st_7')], ['30', T('st_30')], ['90', T('st_90')], ['365', T('st_365')]], '30', { 'aria-label': T('st_range') });
   const scope = select([['', T('st_all')]], '', { 'aria-label': T('st_scope') });
@@ -200,7 +238,7 @@ Pages.stats = async (el) => {
     const more = r.mails.splice(shown);
     hist.replaceChildren(r.days === 0 ? empty(T('hi_offmsg')) : !r.mails.length ? empty(T('hi_none')) : table([[T('time'), 'text-nowrap'], [T('hi_from'), ''], [T('hi_to'), ''], [T('state'), '']],
       r.mails.map((m) => [dateTime(m.t), h('span', { class: 'text-break' }, m.from || T('nullsender')), (m.to || []).map((x) => h('div', { class: 'text-break' }, x)),
-        [h('span', { class: 'tag ' + (KINDS[m.state] || '') }, T('k_' + m.state)), m.why && h('div', { class: 'soft small text-break' }, m.why)]])));
+        h('div', {}, h('span', { class: 'tag ' + (KINDS[m.state] || '') }, T('k_' + m.state)), m.state === 'aborted' && h('div', { class: 'small why' }, T('hi_aborted')), m.why && h('div', { class: 'soft small text-break why' }, m.why))])));
     if (more.length) hist.append(h('div', { class: 'p-3 text-center border-top' }, btn(T('hi_more'), () => { shown += 75; return loadHist(); })));
   };
   let timer;
@@ -264,8 +302,8 @@ Pages.log = async (el) => {
   only.classList.add('mb-0');
   let lines = [], paused = false;
   const hit = (l) => (!only.input.checked || l.l !== 'info') && (!q.value || (l.m + ' ' + l.x + ' ' + JSON.stringify(l.f || '')).toLowerCase().includes(q.value.toLowerCase()));
-  const row = (l) => h('div', { class: l.l }, h('time', {}, new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(l.t))),
-    l.m ? h('b', {}, l.m + ' ') : null, l.x, l.f ? h('span', { class: 'soft' }, ' ' + Object.entries(l.f).map(([k, v]) => k + '=' + (typeof v === 'string' ? v : JSON.stringify(v))).join(' ')) : null);
+  const row = (l) => h('div', { class: l.l }, h('time', {}, new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(l.t))), ' ',
+    l.m ? h('b', {}, l.m + ': ') : null, l.x, l.f ? h('span', { class: 'soft' }, ' ' + Object.entries(l.f).map(([k, v]) => k + '=' + (typeof v === 'string' ? v : JSON.stringify(v))).join(' ')) : null);
   const draw = () => { const hits = lines.filter(hit); box.replaceChildren(...(hits.length ? hits.map(row) : [h('div', { class: 'soft' }, T(lines.length ? 'hi_none' : 'lo_wait'))])); box.scrollTop = box.scrollHeight; };
   q.addEventListener('input', draw);
   only.input.addEventListener('change', draw);

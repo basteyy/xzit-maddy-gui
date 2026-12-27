@@ -12,17 +12,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/auth"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/auth"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 func (s *Server) sendCode(ctx context.Context, a auth.Admin, to, code string) error {
 	subj := "Your login code: " + code
-	body := "Hello " + a.Name + ",\n\nyour code for the xzit maddy gui web interface is\n\n    " + code +
+	body := "Hello " + a.Name + ",\n\nyour code for the maddy xzitgui web interface is\n\n    " + code +
 		"\n\nIt is valid for 10 minutes. If you did not request it, somebody knows your password. Please change it.\n"
 	if a.Lang == "de" {
 		subj = "Dein Anmeldecode: " + code
-		body = "Hallo " + a.Name + ",\n\ndein Code für die Weboberfläche xzit maddy gui lautet\n\n    " + code +
+		body = "Hallo " + a.Name + ",\n\ndein Code für die Weboberfläche maddy xzitgui lautet\n\n    " + code +
 			"\n\nEr gilt 10 Minuten. Falls du ihn nicht angefordert hast, kennt jemand dein Passwort. Ändere es dann bitte.\n"
 	}
 	return sendMail(ctx, s.set.Get().SMTP, to, subj, body)
@@ -82,7 +82,7 @@ func sendMail(ctx context.Context, c SMTP, to, subject, body string) error {
 	if err != nil {
 		return err
 	}
-	msg := fmt.Sprintf("From: xzit maddy gui <%s>\r\nTo: <%s>\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s",
+	msg := fmt.Sprintf("From: maddy xzitgui <%s>\r\nTo: <%s>\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s",
 		c.From, to, mime.QEncoding.Encode("utf-8", subject), time.Now().Format(time.RFC1123Z), util.RandomToken(12), dom,
 		strings.ReplaceAll(body, "\n", "\r\n"))
 	if _, err := w.Write([]byte(msg)); err != nil {

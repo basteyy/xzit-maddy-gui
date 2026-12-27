@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/stats"
+	"xzit.de/maddy-xzitgui/internal/stats"
 )
 
 type logLine struct {

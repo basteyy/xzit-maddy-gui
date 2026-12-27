@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/auth"
-	"github.com/basteyy/xzit-maddy-gui/internal/helper"
-	"github.com/basteyy/xzit-maddy-gui/internal/stats"
+	"xzit.de/maddy-xzitgui/internal/auth"
+	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/stats"
 )
 
 // Server is the web service.

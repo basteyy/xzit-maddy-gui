@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/dnscheck"
-	"github.com/basteyy/xzit-maddy-gui/internal/helper"
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/dnscheck"
+	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 type dnsResult struct {

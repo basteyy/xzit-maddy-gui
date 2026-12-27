@@ -10,12 +10,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/basteyy/xzit-maddy-gui/internal/util"
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // DefaultConfigPath belongs to the service user, because the interface can
 // change the settings.
-const DefaultConfigPath = "/etc/xzit-maddy-gui/web/config.json"
+const DefaultConfigPath = "/etc/maddy-xzitgui/web/config.json"
 
 // SMTP is the account used to send login codes.
 type SMTP struct {
@@ -65,8 +65,8 @@ func DefaultConfig() Config {
 		Resolvers: []string{"1.1.1.1", "9.9.9.9"}, PublicIPs: []string{},
 		SMTP: SMTP{Port: 587, Security: "starttls"}, Minified: true,
 		BackupAuto: "off", BackupKeep: 7, BackupMail: true,
-		Socket: "/run/xzit-maddy-gui/helper.sock", DataDir: "/var/lib/xzit-maddy-gui",
-		WebDir: "/opt/xzit-maddy-gui/web", Journalctl: "/usr/bin/journalctl", MaddyUnit: "maddy.service",
+		Socket: "/run/maddy-xzitgui/helper.sock", DataDir: "/var/lib/maddy-xzitgui",
+		WebDir: "/opt/maddy-xzitgui/web", Journalctl: "/usr/bin/journalctl", MaddyUnit: "maddy.service",
 	}
 }
 

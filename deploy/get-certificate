@@ -34,5 +34,6 @@ fi
 install -d -o root -g maddy -m 0750 "/etc/maddy/certs/$host"
 certbot certonly --standalone --non-interactive --agree-tos --keep-until-expiring -m "$email" -d "$host"
 RENEWED_LINEAGE=/etc/letsencrypt/live/$host "$hook"
-if systemctl is-active --quiet maddy.service; then systemctl reload maddy.service || systemctl restart maddy.service; fi
+# Not "reload": maddy 0.9 only reacts to the first reload after a start.
+if systemctl is-active --quiet maddy.service; then systemctl restart maddy.service; fi
 echo "Certificate for $host installed."
