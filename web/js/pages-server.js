@@ -220,7 +220,7 @@ Pages.profile = async (el, reload) => {
   theme.addEventListener('change', () => setTheme(theme.value));
 
   const two = h('section', { class: 'panel panel-pad' }, h('h2', {}, T('pr_2fa')), h('p', { class: 'soft' }, T('pr_2fa_t')),
-    factor('phone', T('pr_totp'), T('pr_totp_t'), me.totp, totp, off('totp', T('pr_totp'))), factor('envelope', T('pr_mail'), T('pr_mail_t'), me.email_code, mail, off('email', T('pr_mail')), !me.email_code && !me.mail_ready ? T('pr_mail_nr') : ''),
+    factor('shield-check', T('pr_totp'), T('pr_totp_t'), me.totp, totp, off('totp', T('pr_totp'))), factor('envelope', T('pr_mail'), T('pr_mail_t'), me.email_code, mail, off('email', T('pr_mail')), !me.email_code && !me.mail_ready ? T('pr_mail_nr') : ''),
     (me.totp || me.email_code) && h('div', { class: 'd-flex flex-wrap gap-3 align-items-center pt-3 border-top' }, icon('key'), h('div', { class: 'flex-fill w-50' }, h('strong', {}, T('pr_codes')), h('div', { class: me.recovery < 3 ? 'bad' : 'soft' }, T('pr_codes_left', { n: me.recovery }))), btn(T('pr_codes_new'), () => withPw(T('pr_codes_new'), async (pw) => finish(await post('me/recovery', { password: pw }))))));
 
   add(el, [pagehead(T('nav_profile')), h('div', { class: 'narrow' }, me.must && note('warn-note', T('must_' + me.must)),
