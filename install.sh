@@ -80,8 +80,10 @@ esac
 bin=$src/bin/maddy-xzitgui-linux-$arch
 [ -f "$bin" ] || die "Programmdatei fehlt: $bin. Mit ./build.sh lässt sie sich selbst bauen." "Missing program file: $bin. You can build it with ./build.sh."
 
+# Settings or accounts of an earlier installation make this an update, also
+# after an uninstall that kept them. An update asks nothing about the interface.
 update=0
-[ -x "$app/bin/maddy-xzitgui" ] && [ -f "$etc/web/config.json" ] && update=1
+if [ -s "$etc/web/config.json" ] || [ -s "$data/admins.json" ]; then update=1; fi
 
 say "1. Pakete installieren" "1. Installing packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -198,8 +200,9 @@ if [ ! -f "$etc/helper.json" ]; then
     '{maddy_bin: $b, maddy_conf: $c, maddy_user: $u, rules_dir: $r}' > "$etc/helper.json"
   chmod 0600 "$etc/helper.json"
 fi
-if [ "$update" = 0 ]; then
-  [ -n "$port" ] || ask port "Port der Weboberfläche" "Port of the web interface" 8088
+if [ ! -s "$etc/web/config.json" ]; then
+  if [ -z "$port" ] && [ "$update" = 0 ]; then ask port "Port der Weboberfläche" "Port of the web interface" 8088; fi
+  port=${port:-8088}
   [[ $port =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Ungültiger Port: $port" "Invalid port: $port"
   jq -n --argjson p "$port" '{port: $p}' > "$etc/web/config.json"
 elif [ -n "$port" ]; then
@@ -261,10 +264,20 @@ if systemctl is-active --quiet maddy.service && [ "$started" -gt 0 ] && [ "$(sta
   fi
 fi
 
-say "5. Adminkonto und Start" "5. Admin account and start"
+if [ "$update" = 1 ]; then say "5. Oberfläche starten" "5. Starting the interface"; else say "5. Adminkonto und Start" "5. Admin account and start"; fi
 password=''
-if [ ! -s "$data/admins.json" ]; then
-  [ -n "$admin" ] || ask admin "Name des ersten Superadmins" "Name of the first superadmin" admin
+# The program knows where the accounts are. The first line is the heading.
+if ! list=$("$app/bin/maddy-xzitgui" admin list 2>&1); then
+  info "Die Adminkonten lassen sich nicht lesen: $list" "The admin accounts cannot be read: $list"
+elif accounts=$(sed 1d <<<"$list" | awk 'NF { printf "%s%s", sep, $1; sep = ", " }') && [ -n "$accounts" ]; then
+  info "Vorhandene Adminkonten: $accounts" "Existing admin accounts: $accounts"
+else
+  if [ "$update" = 1 ]; then
+    info "Es gibt kein Adminkonto mehr. Ein neues wird angelegt." "There is no admin account left. Creating a new one."
+  elif [ -z "$admin" ]; then
+    ask admin "Name des ersten Superadmins" "Name of the first superadmin" admin
+  fi
+  admin=${admin:-admin}
   out=$(printf '\n' | "$app/bin/maddy-xzitgui" admin create "$admin" --email "$admin_email" 2>/dev/null) || die "Adminkonto konnte nicht angelegt werden." "Could not create the admin account."
   password=$(sed -n 's/^Password: //p' <<<"$out")
 fi
@@ -281,7 +294,7 @@ info "Adresse:   https://${name:-$(hostname -f)}:$port" "Address:   https://${na
 if [ -n "$password" ]; then
   info "Name:      $admin" "Name:      $admin"
   info "Passwort:  $password  (wird bei der ersten Anmeldung geändert)" "Password:  $password  (has to be changed at the first sign-in)"
-else
+elif [ -n "${accounts:-}" ]; then
   info "Alle Konten und Einstellungen sind erhalten geblieben." "All accounts and settings have been kept."
 fi
 info "Bei einem selbst signierten Zertifikat warnt der Browser beim ersten Aufruf." "With a self-signed certificate, the browser shows a warning at first."

@@ -184,7 +184,7 @@ sudo maddy-xzitgui restore FILE [--with-gui]
 
 ## Update and removal
 
-**Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept.
+**Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept, and the script asks nothing about the interface. At the end it names the existing admin accounts. Do not uninstall anything first.
 
 **Removal:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm. To remove them, copy the matching version from `/etc/maddy/xzitgui/conf-history/` back and restart maddy.
 

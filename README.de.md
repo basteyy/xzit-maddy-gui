@@ -184,7 +184,7 @@ sudo maddy-xzitgui restore DATEI [--with-gui]
 
 ## Update und Deinstallation
 
-**Update:** neue ZIP-Datei entpacken und `sudo ./install.sh` ausführen. Konten, Einstellungen und Statistik bleiben erhalten.
+**Update:** neue ZIP-Datei entpacken und `sudo ./install.sh` ausführen. Konten, Einstellungen und Statistik bleiben erhalten, und das Skript stellt keine Fragen zur Oberfläche. Am Ende nennt es die vorhandenen Adminkonten. Deinstalliere vorher nichts.
 
 **Deinstallation:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, mit `--purge` auch Konten und Einstellungen. maddy, Postfächer, Aliase und Backups bleiben. Die Zeilen in `maddy.conf` stören nicht. Willst du sie entfernen, kopiere die passende Fassung aus `/etc/maddy/xzitgui/conf-history/` zurück und starte maddy neu.
 
