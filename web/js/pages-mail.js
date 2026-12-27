@@ -131,7 +131,7 @@ Pages.mailboxes = async (el, reload) => {
           m.apps.length ? h('div', { class: 'soft small' }, T(m.apps.length === 1 ? 'app_count1' : 'app_count', { n: m.apps.length })) : null,
           !m.login && h('div', { class: 'tag warn' }, T('mb_nologin')), !m.storage && h('div', { class: 'tag warn' }, T('mb_nostore'))],
         d.usage ? num(m.messages) : '–', d.usage ? bytes(m.bytes) : '–', sw('recv', m), sw('send', m),
-        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), m.login && iconBtn('phone', T('app_title'), () => appPasswords(m, d, reload)), iconBtn('trash', T('del'), () => remove(m), true)],
+        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), (m.login || d.apps_ready) && iconBtn('phone', T('app_title'), () => appPasswords(m, d, reload)), iconBtn('trash', T('del'), () => remove(m), true)],
       ])));
   };
   search.addEventListener('input', draw);

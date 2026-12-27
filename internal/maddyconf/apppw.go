@@ -84,9 +84,20 @@ func logins(f *File) (out []*Node) {
 
 // HasAppPasswords reports whether maddy.conf uses the app passwords.
 func HasAppPasswords(f *File) bool {
+	if f.Top("auth.plain_separate", appName) == nil {
+		return false
+	}
 	eps := logins(f)
-	return len(eps) > 0 && f.Top("auth.plain_separate", appName) != nil &&
-		!slices.ContainsFunc(eps, func(n *Node) bool { return n.Child("auth", "&"+appName) == nil })
+	if len(eps) == 0 {
+		return false
+	}
+	// We consider it working if at least one submission or imap endpoint uses it.
+	for _, n := range eps {
+		if n.Child("auth", "&"+appName) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // integrateApp adds the block for app passwords. It is asked before the normal
@@ -102,19 +113,22 @@ func integrateApp(f *File, dir string) (string, error) {
 	name, edits := "", []Edit{}
 	for _, ep := range logins(f) {
 		a := ep.Child("auth")
-		if a == nil || len(a.Args) != 1 || !strings.HasPrefix(a.Args[0], "&") || (name != "" && a.Args[0][1:] != name) {
-			return "", ErrLayout
+		if a == nil || len(a.Args) != 1 || !strings.HasPrefix(a.Args[0], "&") {
+			continue
+		}
+		if name != "" && a.Args[0][1:] != name {
+			return "", fmt.Errorf("%w: inconsistent auth sources (%s vs %s)", ErrLayout, name, a.Args[0][1:])
 		}
 		name = a.Args[0][1:]
 		at := lineStart(f.Src, a.Start)
 		if strings.TrimSpace(f.Src[at:a.Start]) != "" {
-			return "", ErrLayout
+			return "", fmt.Errorf("%w: auth directive is not on its own line", ErrLayout)
 		}
 		edits = append(edits, Edit{at, at, appUse})
 	}
 	db := f.Top("auth.pass_table", name)
 	if name == "" || db == nil {
-		return "", ErrLayout
+		return "", fmt.Errorf("%w: could not find auth source for submission/imap", ErrLayout)
 	}
 	at := lineStart(f.Src, db.Start)
 	return Apply(f.Src, append(edits, Edit{at, at, appBlock(dir, name)})), nil
