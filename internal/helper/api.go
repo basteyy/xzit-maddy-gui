@@ -45,6 +45,10 @@ type Account struct {
 	Storage  bool   `json:"storage"`
 	Messages int64  `json:"messages"`
 	Bytes    int64  `json:"bytes"`
+
+	// Names in maddy's databases that maddy itself never finds: the domain is
+	// stored as xn--….
+	lostLogin, lostStorage string
 }
 
 // AccountPrint tells whether a password is right and names the state of the

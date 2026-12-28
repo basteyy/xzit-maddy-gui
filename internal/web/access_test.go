@@ -134,6 +134,18 @@ func TestMailboxReachesOnlyItsOwnArea(t *testing.T) {
 	}
 }
 
+// Both spellings of a domain with umlauts are the same mailbox.
+func TestUmlautLogin(t *testing.T) {
+	s, _, calls := testServer(t)
+	c := &client{h: s.Handler()}
+	for _, n := range []string{" Info@MÜLLER.de ", "info@xn--mller-kva.de"} {
+		*calls = nil
+		if c.login(n, "falsch"); !slices.Contains(*calls, `account.verify {"address":"info@xn--mller-kva.de","password":"falsch"}`) {
+			t.Errorf("%q: %q", n, *calls)
+		}
+	}
+}
+
 func TestAdministratorIsNoMailbox(t *testing.T) {
 	s, _, _ := testServer(t)
 	if _, err := s.admins.Create(auth.Admin{Name: "root", Role: auth.RoleSuper}, "ein-langes-passwort"); err != nil {

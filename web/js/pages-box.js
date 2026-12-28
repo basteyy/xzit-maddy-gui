@@ -62,7 +62,7 @@ BoxTabs.forward = (el, d, reload) => {
   if (!f.ready) return add(el, [missing('bx_fw_need')]);
   const goal = (t) => h('li', {}, h('span', { class: 'grow text-break' }, t));
   if (f.admin && f.targets.length) return add(el, [panel(h('h2', {}, T('bx_forward')), h('p', {}, T(f.enabled ? (f.keep ? 'bx_fw_admin_copy' : 'bx_fw_admin') : 'bx_fw_admin_off')), h('ul', { class: 'app-list mb-0' }, f.targets.map(goal)))]);
-  const targets = h('textarea', { class: 'form-control mono', rows: 3, spellcheck: 'false', autocapitalize: 'none' });
+  const targets = idn(h('textarea', { class: 'form-control mono', rows: 3, spellcheck: 'false', autocapitalize: 'none' }));
   targets.value = f.targets.join('\n');
   const keep = check(T('bx_fw_keep'), f.keep, T('bx_fw_keep_h'));
   const pw = password({ autocomplete: 'current-password' });
@@ -77,7 +77,7 @@ BoxTabs.forward = (el, d, reload) => {
     f.targets.length > 0 && !f.enabled && note('warn-note', T('bx_fw_paused')), !f.foreign && note('', T('bx_fw_local')),
     field(T('al_targets'), targets, T('bx_fw_targets_h')), keep, h('input', { type: 'text', autocomplete: 'username', value: d.address, hidden: true }), field(T('cur_password'), pw, T('bx_fw_pw_h')),
     h('div', { class: 'd-flex flex-wrap gap-2' }, b, f.targets.length > 0 && btn(T('bx_fw_end'), () => send([], 'bx_fw_ended'))));
-  form.addEventListener('submit', (ev) => { ev.preventDefault(); during(b, () => send(splitList(targets.value), 'bx_fw_saved')); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); during(b, () => send(addrList(targets.value), 'bx_fw_saved')); });
   add(el, [form, h('p', { class: 'soft narrow' }, T('bx_fw_note'))]);
 };
 
@@ -112,9 +112,9 @@ BoxTabs.filters = async (el, d) => {
   };
 
   const draw = () => {
-    const who = input({ placeholder: 'werbung@example.net', autocapitalize: 'none', spellcheck: 'false' });
+    const who = idn(input({ placeholder: 'werbung@example.net', autocapitalize: 'none', spellcheck: 'false' }));
     const block = btn(T('fl_block'), async () => {
-      const l = splitList(who.value);
+      const l = addrList(who.value);
       if (!l.length) { who.focus(); return; }
       await save([...f.blocked, ...l], f.rules);
       toast(T('fl_blocked', { a: l.join(', ') }));

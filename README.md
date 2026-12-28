@@ -337,5 +337,5 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (user maddygui, no root rights)
 - Short entries without a domain in `/etc/maddy/aliases` (`sales: anna`) only count for incoming mail. Forwarding that Anna sets up herself does not affect them. Create the alias in the interface for that.
 - New and deleted domains, new DKIM keys, the integration into `maddy.conf` and "Try again" in the queue restart maddy. Open connections are dropped, and mail programs reconnect by themselves.
 - Backups and mailbox sizes only work with SQLite, not with PostgreSQL.
-- Enter international domain names in the form `xn--…`.
+- The interface converts international domain names to the form `xn--…` after you enter them. Both spellings work for signing in, in the interface and in mail programs. maddy does not find mailboxes that an older version created in such a domain. Set a new password for them and they work. During the installation (`--domain`), enter them in that form yourself.
 - If a blocked mailbox is part of an alias list maintained by hand, only its copy is dropped.

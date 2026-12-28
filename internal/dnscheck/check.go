@@ -456,7 +456,8 @@ func (c *Checker) dmarc(ctx context.Context, in Input) Item {
 }
 
 // STSName checks where mta-sts.DOMAIN points to. The suggestion is a CNAME for
-// the mail server, which never has to change. An address works just as well.
+// the mail server, which never has to change. An address works too, but is
+// not what was suggested, so it does not count as correct.
 func (c *Checker) STSName(ctx context.Context, in Input) Item {
 	it := Item{ID: "stsname", Name: "mta-sts." + in.Domain, Type: "CNAME", Expected: in.Hostname + ".", Found: []string{}}
 	alias, err := c.DNS.Fresh(ctx, it.Name, TypeCNAME)
@@ -493,6 +494,10 @@ func (c *Checker) STSName(ctx context.Context, in Input) Item {
 		it.State, it.Code = Warn, other // the server may have several
 	case other != "":
 		it.State, it.Code = Fail, other
+	case len(alias) == 0:
+		it.State, it.Code = Info, "sts_direct"
+	case !eq(name, in.Hostname):
+		it.State, it.Code = Info, "sts_detour"
 	default:
 		it.State, it.Code = OK, "ok"
 	}

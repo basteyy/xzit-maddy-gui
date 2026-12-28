@@ -31,7 +31,7 @@ func (h *Helper) authHash(ctx context.Context, addr string) (string, error) {
 	if !util.ValidAddr(addr) {
 		return "", nil
 	}
-	sql := `SELECT "` + in.AuthValue + `" FROM "` + in.AuthTable + `" WHERE "` + in.AuthKey + `"='` + strings.ReplaceAll(addr, "'", "''") + `';`
+	sql := `SELECT "` + in.AuthValue + `" FROM "` + in.AuthTable + `" WHERE "` + in.AuthKey + `"='` + strings.ReplaceAll(util.MaddyName(addr), "'", "''") + `';`
 	// As the maddy user, like all access to its databases.
 	out, err := h.run(ctx, runOpts{asMaddy: true, dir: in.StateDir}, h.c.SQLite, "-readonly", "-cmd", ".timeout 3000", in.AuthDSN, sql)
 	if err != nil {

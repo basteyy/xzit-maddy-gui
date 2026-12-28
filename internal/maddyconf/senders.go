@@ -38,7 +38,11 @@ func (r *Rules) SendersFile() string {
 	b.WriteString(fileHead)
 	for _, a := range r.Aliases {
 		if a.Enabled {
-			fmt.Fprintf(&b, "%s: %s\n", a.Address, strings.Join(r.owners(a.Address, nil), ", "))
+			who := r.owners(a.Address, nil)
+			for i := range who {
+				who[i] = util.MaddyName(who[i])
+			}
+			fmt.Fprintf(&b, "%s: %s\n", util.MaddyName(a.Address), strings.Join(who, ", "))
 		}
 	}
 	return b.String()

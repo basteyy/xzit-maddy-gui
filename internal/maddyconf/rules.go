@@ -239,7 +239,7 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 		if len(left) == 0 {
 			left = full
 		}
-		fmt.Fprintf(&al, "%s: %s\n", a.Address, strings.Join(left, ", "))
+		fmt.Fprintf(&al, "%s: %s\n", util.MaddyName(a.Address), strings.Join(left, ", "))
 	}
 	for addr, ts := range manual {
 		if !util.ValidAddr(addr) {
@@ -257,7 +257,7 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 		var b strings.Builder
 		b.WriteString(fileHead)
 		for _, e := range es {
-			fmt.Fprintf(&b, "%s: off\n", e)
+			fmt.Fprintf(&b, "%s: off\n", util.MaddyName(e))
 		}
 		return b.String()
 	}
@@ -267,16 +267,22 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 // ParseAliases reads the format of maddy's table.file.
 func ParseAliases(text string) map[string][]string {
 	out := map[string][]string{}
+	ascii := func(a string) string {
+		if strings.Contains(a, "@") {
+			return util.ASCIIAddr(a)
+		}
+		return a
+	}
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
 		}
 		k, v, _ := strings.Cut(l, ":")
-		k = strings.TrimSpace(k)
+		k = ascii(strings.TrimSpace(k))
 		for _, t := range strings.Split(v, ",") {
 			if t = strings.TrimSpace(t); t != "" && k != "" {
-				out[k] = append(out[k], t)
+				out[k] = append(out[k], ascii(t))
 			}
 		}
 	}

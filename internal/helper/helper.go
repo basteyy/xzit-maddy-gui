@@ -474,17 +474,26 @@ func (h *Helper) accounts(ctx context.Context) (map[string]*Account, error) {
 		return nil, fail("maddy_failed", err)
 	}
 	m := map[string]*Account{}
-	get := func(a string) *Account {
-		if m[a] == nil {
-			m[a] = &Account{Address: a}
+	get := func(name string) (a *Account, found bool) {
+		addr := util.ASCIIAddr(name)
+		if m[addr] == nil {
+			m[addr] = &Account{Address: addr}
 		}
-		return m[a]
+		return m[addr], name == util.MaddyName(addr)
 	}
-	for _, a := range lines(creds) {
-		get(a).Login = true
+	for _, n := range lines(creds) {
+		if a, ok := get(n); ok {
+			a.Login = true
+		} else {
+			a.lostLogin = n
+		}
 	}
-	for _, a := range lines(accts) {
-		get(a).Storage = true
+	for _, n := range lines(accts) {
+		if a, ok := get(n); ok {
+			a.Storage = true
+		} else {
+			a.lostStorage = n
+		}
 	}
 	return m, nil
 }
@@ -509,8 +518,8 @@ func (h *Helper) accountsList(ctx context.Context, _ none) (any, error) {
 		if err == nil && (strings.TrimSpace(out) == "" || json.Unmarshal([]byte(out), &rows) == nil) {
 			res.Usage = true
 			for _, r := range rows {
-				if a := m[r.A]; a != nil {
-					a.Messages, a.Bytes = r.N, r.B
+				if a := m[util.ASCIIAddr(r.A)]; a != nil {
+					a.Messages, a.Bytes = a.Messages+r.N, a.Bytes+r.B
 				}
 			}
 		} else if err != nil {
@@ -572,14 +581,15 @@ func (h *Helper) accountCreate(ctx context.Context, r AccountReq) (any, error) {
 	if a != nil && a.Login {
 		return nil, fail("exists", nil)
 	}
+	name := util.MaddyName(r.Address)
 	if a == nil || !a.Storage {
-		if _, err := h.maddy(ctx, "", "imap-acct", "create", r.Address); err != nil {
+		if _, err := h.maddy(ctx, "", "imap-acct", "create", name); err != nil {
 			return nil, fail("maddy_failed", err)
 		}
 	}
-	if _, err := h.maddy(ctx, r.Password+"\n", "creds", "create", r.Address); err != nil {
+	if _, err := h.maddy(ctx, r.Password+"\n", "creds", "create", name); err != nil {
 		if a == nil {
-			h.maddy(ctx, "", "imap-acct", "remove", "--yes", r.Address)
+			h.maddy(ctx, "", "imap-acct", "remove", "--yes", name)
 		}
 		return nil, fail("maddy_failed", err)
 	}
@@ -600,11 +610,18 @@ func (h *Helper) accountPassword(ctx context.Context, r AccountReq) (any, error)
 	if a == nil {
 		return nil, fail("not_found", nil)
 	}
+	name := util.MaddyName(a.Address)
+	// A new password also repairs a mailbox maddy did not find until now.
+	if !a.Storage && a.lostStorage != "" {
+		if _, err := h.maddy(ctx, "", "imap-acct", "create", name); err != nil {
+			return nil, fail("maddy_failed", err)
+		}
+	}
 	sub := "create"
 	if a.Login {
 		sub = "password"
 	}
-	if _, err := h.maddy(ctx, r.Password+"\n", "creds", sub, a.Address); err != nil {
+	if _, err := h.maddy(ctx, r.Password+"\n", "creds", sub, name); err != nil {
 		return nil, fail("maddy_failed", err)
 	}
 	return none{}, nil
@@ -621,10 +638,23 @@ func (h *Helper) accountDelete(ctx context.Context, r AccountReq) (any, error) {
 	if a == nil {
 		return nil, fail("not_found", nil)
 	}
-	if a.Login {
-		if _, err := h.maddy(ctx, "", "creds", "remove", "--yes", a.Address); err != nil {
-			return nil, fail("maddy_failed", err)
+	remove := func(kind string, have bool, lost string) error {
+		names := []string{}
+		if have {
+			names = append(names, util.MaddyName(a.Address))
 		}
+		if lost != "" {
+			names = append(names, lost)
+		}
+		for _, n := range names {
+			if _, err := h.maddy(ctx, "", kind, "remove", "--yes", n); err != nil {
+				return fail("maddy_failed", err)
+			}
+		}
+		return nil
+	}
+	if err := remove("creds", a.Login, a.lostLogin); err != nil {
+		return nil, err
 	}
 	if err := h.dropApps(func(p maddyconf.AppPassword) bool { return p.Address == a.Address }); err != nil {
 		return nil, err
@@ -632,9 +662,9 @@ func (h *Helper) accountDelete(ctx context.Context, r AccountReq) (any, error) {
 	if err := h.filterDrop(a.Address); err != nil {
 		return nil, err
 	}
-	if a.Storage && !r.KeepMail {
-		if _, err := h.maddy(ctx, "", "imap-acct", "remove", "--yes", a.Address); err != nil {
-			return nil, fail("maddy_failed", err)
+	if !r.KeepMail {
+		if err := remove("imap-acct", a.Storage, a.lostStorage); err != nil {
+			return nil, err
 		}
 	}
 	return none{}, nil
@@ -739,7 +769,7 @@ func (h *Helper) domainsSet(ctx context.Context, r DomainsReq) (any, error) {
 }
 
 func dkimPaths(in maddyconf.Info, domain string) (key, dns string) {
-	key = strings.NewReplacer("{domain}", domain, "{selector}", in.Selector).Replace(in.DKIMPath)
+	key = strings.NewReplacer("{domain}", in.Spelled(domain), "{selector}", in.Selector).Replace(in.DKIMPath)
 	return key, strings.TrimSuffix(key, ".key") + ".dns"
 }
 

@@ -31,6 +31,9 @@ func (s *Server) login(c *reqCtx) (any, error) {
 		return nil, err
 	}
 	q.Name = strings.ToLower(strings.TrimSpace(q.Name))
+	if strings.Contains(q.Name, "@") {
+		q.Name = util.NormAddr(q.Name) // a mailbox with umlauts in its domain
+	}
 	if len(q.Name) > 100 || len(q.Password) > 256 {
 		return nil, errCode(400, "bad_request")
 	}

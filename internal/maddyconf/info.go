@@ -36,13 +36,24 @@ type Info struct {
 	Senders       bool     `json:"senders"`
 	Plus          bool     `json:"plus"`
 	ManualAliases string   `json:"-"`
+
+	spelled map[string]string // see Spelled
+}
+
+// Spelled returns a domain the way it is written in maddy.conf. maddy names the
+// file of the DKIM key after it, so it must not change.
+func (in Info) Spelled(domain string) string {
+	if s := in.spelled[domain]; s != "" {
+		return s
+	}
+	return domain
 }
 
 const defaultStateDir = "/var/lib/maddy"
 
 // Describe extracts Info from a parsed file.
 func Describe(f *File) Info {
-	in := Info{StateDir: defaultStateDir, Selector: "default", DKIMPath: "dkim_keys/{domain}_{selector}.key"}
+	in := Info{StateDir: defaultStateDir, Selector: "default", DKIMPath: "dkim_keys/{domain}_{selector}.key", spelled: map[string]string{}}
 	first := func(v []string) string {
 		if len(v) == 0 {
 			return ""
@@ -60,12 +71,19 @@ func Describe(f *File) Info {
 		in.Hostname = util.NormDomain(first(f.Expand(m)))
 	}
 	m, _ := f.Macro("primary_domain")
-	in.Primary = util.NormDomain(first(f.Expand(m)))
+	domain := func(raw string) string {
+		d := util.NormDomain(raw)
+		if in.spelled[d] == "" {
+			in.spelled[d] = raw
+		}
+		return d
+	}
+	in.Primary = domain(first(f.Expand(m)))
 	if m, ok := f.Macro("local_domains"); ok {
 		in.CanDomains = true
 		seen := map[string]bool{}
 		for _, d := range f.Expand(m) {
-			if d = util.NormDomain(d); d != "" && !seen[d] {
+			if d = domain(d); d != "" && !seen[d] {
 				seen[d] = true
 				in.Domains = append(in.Domains, d)
 			}
@@ -199,7 +217,7 @@ func SetDomains(f *File, domains []string) (string, error) {
 	}
 	for _, d := range domains {
 		if d != in.Primary {
-			parts = append(parts, d)
+			parts = append(parts, in.Spelled(d))
 		}
 	}
 	return Apply(f.Src, []Edit{{n.Start, n.HeadEnd, strings.Join(parts, " ")}}), nil

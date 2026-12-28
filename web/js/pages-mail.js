@@ -160,14 +160,14 @@ Pages.aliases = async (el, reload) => {
     const [loc, dom] = a ? a.address.split('@') : ['', doms[0]];
     const name = input({ value: loc, autofocus: true, autocapitalize: 'none', spellcheck: 'false' });
     const sel = select(doms.map((x) => [x, '@' + x]), dom, { 'aria-label': T('do_name') });
-    const targets = h('textarea', { class: 'form-control mono', rows: 4, spellcheck: 'false', autocapitalize: 'none' });
+    const targets = idn(h('textarea', { class: 'form-control mono', rows: 4, spellcheck: 'false', autocapitalize: 'none' }));
     targets.value = a ? a.targets.join('\n') : '';
     const noteIn = input({ value: a ? a.note || '' : '', maxlength: 200 });
     const on = check(T('al_enabled'), a ? a.enabled : true), own = a && a.own, as = check(T('al_sendas'), a ? !a.no_send_as : true, T('al_sendas_h'));
     dialog({ title: a ? T('al_edit') : T('al_new'), body: [field(T('address'), h('div', { class: 'input-group' }, name, sel), T('al_copy_h')), field(T('al_targets'), targets, T('al_targets_h')), field(T('al_note') + ' (' + T('optional') + ')', noteIn), !own && d.senders && as, on],
       submit: async () => {
         const address = name.value.trim().toLowerCase() + '@' + sel.value;
-        await post('aliases', { address, old: a ? a.address : '', targets: targets.value.split(/[\s,;]+/).filter(Boolean), note: noteIn.value.trim(), enabled: on.input.checked, no_send_as: !own && !as.input.checked });
+        await post('aliases', { address, old: a ? a.address : '', targets: addrList(targets.value), note: noteIn.value.trim(), enabled: on.input.checked, no_send_as: !own && !as.input.checked });
         toast(T('al_saved', { a: address }));
         reload();
       } });
@@ -189,9 +189,9 @@ Pages.aliases = async (el, reload) => {
 Pages.domains = async (el, reload) => {
   const d = await get('domains');
   const create = () => {
-    const name = input({ autofocus: true, placeholder: 'example.org', autocapitalize: 'none', spellcheck: 'false' });
-    dialog({ title: T('do_new'), label: T('do_new'), body: [h('p', {}, T('do_new_t')), field(T('do_name'), name)],
-      submit: async () => { const n = name.value.trim().toLowerCase(); await post('domains', { name: n }); toast(T('do_added', { d: n })); reload(); } });
+    const name = idn(input({ autofocus: true, placeholder: 'example.org', autocapitalize: 'none', spellcheck: 'false' }));
+    dialog({ title: T('do_new'), label: T('do_new'), body: [h('p', {}, T('do_new_t')), field(T('do_name'), name, T('do_idn'))],
+      submit: async () => { const n = toAscii(name.value.trim().toLowerCase()); await post('domains', { name: n }); toast(T('do_added', { d: n })); reload(); } });
   };
   const dkim = (x) => {
     const name = x.selector + '._domainkey.' + x.name;
@@ -280,12 +280,12 @@ Pages.queue = async (el, reload) => {
 const DNS_NAME = { spf: 'SPF', dkim: 'DKIM', dmarc: 'DMARC', mtasts: 'MTA-STS', stsfile: 'HTTPS', tlsrpt: 'TLS-RPT', port25: 'Port 25' };
 const DNS_ICON = { ok: ['check-circle-fill', 'good'], warn: ['exclamation-triangle-fill', 'warn'], fail: ['x-octagon-fill', 'bad'], info: ['info-circle', 'soft'] };
 // dnsRow shows one result of a check. With full, the value for the DNS appears
-// even if everything is fine.
+// even if everything is fine, but never next to a correct value of another form.
 function dnsRow(i, full, ...more) {
   const [ic, cls] = DNS_ICON[i.state];
   const found = i.id === 'cert' && i.found.length ? [T('dn_until', { d: day(i.found[0], { dateStyle: 'medium' }) }) + (i.detail ? ' (' + i.detail + ')' : '')] : i.found;
   const detail = i.detail && i.id !== 'cert';
-  const wantRow = i.expected && (full || i.state !== 'ok');
+  const wantRow = i.expected && (i.state !== 'ok' || (full && i.found.includes(i.expected)));
   return h('div', { class: 'dns-row' }, h('div', { class: cls }, icon(ic), h('span', { class: 'visually-hidden' }, i.state)), h('div', {}, h('strong', {}, DNS_NAME[i.id] || i.type), DNS_NAME[i.id] && i.type === 'TXT' && h('div', { class: 'soft small' }, 'TXT')), h('div', {},
     full && i.expected ? h('div', { class: 'dns-rec mt-0' }, h('span', { class: 'mono' }, i.name), copyBtn(i.name)) : h('div', { class: 'mono' }, i.name), h('div', {}, T('dns_' + i.code), detail && h('span', { class: 'soft' }, ' ' + i.detail)),
     wantRow && h('div', { class: 'dns-rec' }, h('span', { class: 'soft' }, T('dn_want')), h('span', { class: 'mono' }, i.expected), copyBtn(i.expected)),

@@ -31,16 +31,17 @@ var (
 	targetLocalRe = regexp.MustCompile(`^[a-z0-9_](?:[a-z0-9._+=-]{0,62}[a-z0-9_+=-])?$`)
 )
 
-// NormDomain lowercases a domain and strips a trailing dot.
+// NormDomain lowercases a domain, strips a trailing dot and converts umlauts.
 func NormDomain(d string) string {
-	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d)), ".")
+	return ASCIIDomain(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d)), "."))
 }
 
 // ValidDomain reports whether d is a plain ASCII/punycode domain name.
 func ValidDomain(d string) bool { return len(d) <= 253 && domainRe.MatchString(d) }
 
-// NormAddr lowercases and trims an e-mail address.
-func NormAddr(a string) string { return strings.ToLower(strings.TrimSpace(a)) }
+// NormAddr lowercases and trims an e-mail address and converts umlauts in its
+// domain.
+func NormAddr(a string) string { return ASCIIAddr(strings.ToLower(strings.TrimSpace(a))) }
 
 // SplitAddr splits local part and domain.
 func SplitAddr(a string) (local, domain string, ok bool) {

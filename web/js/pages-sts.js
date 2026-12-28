@@ -46,10 +46,10 @@ function stsWho(d, reload) {
 }
 
 async function stsDomain(el, reload, d, x) {
-  const file = h('textarea', { class: 'form-control mono', rows: 9, spellcheck: 'false', autocapitalize: 'none' });
+  const file = idn(h('textarea', { class: 'form-control mono', rows: 9, spellcheck: 'false', autocapitalize: 'none' }));
   file.value = x.text;
   const mode = select(['testing', 'enforce', 'none'].map((k) => [k, T('sts_o_' + k)]), 'testing');
-  const mx = h('textarea', { class: 'form-control mono', rows: 3, spellcheck: 'false', autocapitalize: 'none' }), age = select([], '');
+  const mx = idn(h('textarea', { class: 'form-control mono', rows: 3, spellcheck: 'false', autocapitalize: 'none' })), age = select([], '');
   const why = h('div', { class: 'form-text mb-3' });
   // Fields and file show the same thing, whichever one is edited.
   const toFields = () => {

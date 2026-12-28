@@ -543,7 +543,7 @@ func (h *Helper) restore(ctx context.Context, file string, gui bool) (err error)
 		}
 		for _, a := range man.Accounts {
 			if util.ValidAddr(a) && (have[a] == nil || !have[a].Storage) {
-				if _, err = h.maddy(ctx, "", "imap-acct", "create", a); err != nil {
+				if _, err = h.maddy(ctx, "", "imap-acct", "create", util.MaddyName(a)); err != nil {
 					return err
 				}
 			}

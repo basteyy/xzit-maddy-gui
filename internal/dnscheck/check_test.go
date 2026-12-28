@@ -184,6 +184,8 @@ func TestSTS(t *testing.T) {
 	z := zone{
 		"mail.example.org":     {a("192.0.2.1"), {Type: TypeAAAA, Data: "2001:db8::1"}},
 		"mta-sts.cname.org":    alias("mail.example.org"),
+		"mta-sts.detour.org":   alias("www.example.org"),
+		"www.example.org":      {a("192.0.2.1")},
 		"mta-sts.a.org":        {a("192.0.2.1")},
 		"mta-sts.other.org":    {a("192.0.2.9")},
 		"mta-sts.old6.org":     {a("192.0.2.1"), {Type: TypeAAAA, Data: "2001:db8::9"}},
@@ -202,8 +204,8 @@ func TestSTS(t *testing.T) {
 	})}}
 	ips := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}
 	for d, want := range map[string]string{
-		"cname.org": "ok/ok ok/ok ok/ok ok/ok", "a.org": "ok/ok fail/sts_other warn/mtasts_id warn/mtasts_id", "other.org": "fail/wrong_ip fail/sts_fetch fail/mtasts_multiple fail/mtasts_multiple",
-		"old6.org": "warn/sts_ip6 fail/sts_fetch warn/mtasts_txt warn/mtasts_txt", "dangling.org": "fail/sts_alias fail/sts_fetch warn/mtasts_txt warn/mtasts_txt", "none.org": "fail/missing fail/sts_fetch warn/mtasts_txt warn/mtasts_txt",
+		"cname.org": "ok/ok ok/ok ok/ok ok/ok", "a.org": "info/sts_direct fail/sts_other warn/mtasts_id warn/mtasts_id", "other.org": "fail/wrong_ip fail/sts_fetch fail/mtasts_multiple fail/mtasts_multiple",
+		"old6.org": "warn/sts_ip6 fail/sts_fetch warn/mtasts_txt warn/mtasts_txt", "dangling.org": "fail/sts_alias fail/sts_fetch warn/mtasts_txt warn/mtasts_txt", "detour.org": "info/sts_detour fail/sts_fetch warn/mtasts_txt warn/mtasts_txt", "none.org": "fail/missing fail/sts_fetch warn/mtasts_txt warn/mtasts_txt",
 	} {
 		in := Input{Hostname: "mail.example.org", Domain: d, IPs: ips, STS: "v=STSv1; id=5"}
 		got := []string{}

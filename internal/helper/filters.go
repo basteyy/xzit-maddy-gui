@@ -27,12 +27,12 @@ type FilterInfo struct {
 }
 
 func (h *Helper) filterFile(addr string) string {
-	return filepath.Join(maddyconf.FilterDir(h.c.RulesDir), addr+".json")
+	return filepath.Join(maddyconf.FilterDir(h.c.RulesDir), util.MaddyName(addr)+".json")
 }
 
 // folders lists the IMAP folders of a mailbox and names the one for spam.
 func (h *Helper) folders(ctx context.Context, addr string) (list []string, junk string, err error) {
-	out, err := h.maddy(ctx, "", "imap-mboxes", "list", addr)
+	out, err := h.maddy(ctx, "", "imap-mboxes", "list", util.MaddyName(addr))
 	if err != nil {
 		return nil, "", fail("maddy_failed", err)
 	}
@@ -104,7 +104,7 @@ func (h *Helper) filterSet(ctx context.Context, r FilterReq) (any, error) {
 	// maddy delivers to the inbox if a folder is missing, so create it now.
 	if junk == "" && len(f.Blocked) > 0 {
 		junk = "Junk"
-		if _, err := h.maddy(ctx, "", "imap-mboxes", "create", "--special", "junk", addr, junk); err != nil && !slices.Contains(have, junk) {
+		if _, err := h.maddy(ctx, "", "imap-mboxes", "create", "--special", "junk", util.MaddyName(addr), junk); err != nil && !slices.Contains(have, junk) {
 			return nil, fail("maddy_failed", err)
 		}
 		have = append(have, junk)
@@ -114,7 +114,7 @@ func (h *Helper) filterSet(ctx context.Context, r FilterReq) (any, error) {
 		if slices.Contains(have, s.Folder) {
 			continue
 		}
-		if _, err := h.maddy(ctx, "", "imap-mboxes", "create", addr, s.Folder); err != nil {
+		if _, err := h.maddy(ctx, "", "imap-mboxes", "create", util.MaddyName(addr), s.Folder); err != nil {
 			return nil, fail("maddy_failed", err)
 		}
 		have = append(have, s.Folder)

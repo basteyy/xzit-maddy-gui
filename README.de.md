@@ -337,5 +337,5 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (Benutzer maddygui, keine Root-R
 - Kurze Einträge ohne Domain in `/etc/maddy/aliases` (`verkauf: anna`) gelten nur für den Empfang. Eine Weiterleitung, die Anna selbst einrichtet, wirkt auf sie nicht. Lege den Alias dafür in der Oberfläche an.
 - Neue und gelöschte Domains, neue DKIM-Schlüssel, die Einbindung in `maddy.conf` und „Erneut versuchen“ in der Warteschlange starten maddy neu. Offene Verbindungen brechen dabei ab, Mailprogramme verbinden sich von selbst wieder.
 - Backups und Postfachgrößen funktionieren nur mit SQLite, nicht mit PostgreSQL.
-- Domains mit Umlauten gibst du in der Form `xn--…` ein.
+- Domains mit Umlauten wandelt die Oberfläche nach der Eingabe in die Form `xn--…` um. Anmelden geht in der Oberfläche und in Mailprogrammen mit beiden Schreibweisen. Postfächer, die eine ältere Version in einer solchen Domain angelegt hat, findet maddy nicht. Vergib dafür ein neues Passwort, danach funktionieren sie. Bei der Installation (`--domain`) gibst du sie selbst so ein.
 - Steht in einer von Hand gepflegten Aliasliste ein gesperrtes Postfach, wird nur dessen Kopie verworfen.

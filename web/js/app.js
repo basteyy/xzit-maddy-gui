@@ -120,9 +120,9 @@ function gateForm(title, fields, label, submit, extra) {
   return f;
 }
 function loginView() {
-  const name = input({ autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', autofocus: true, required: true }), pw = password({ autocomplete: 'current-password' });
+  const name = idn(input({ autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', autofocus: true, required: true })), pw = password({ autocomplete: 'current-password' });
   gate(gateForm(T('login_title'), [field(T('login_who'), name), field(T('password'), pw)], T('login'), async () => {
-    const r = await post('login', { name: name.value, password: pw.input.value });
+    const r = await post('login', { name: toAscii(name.value.trim()), password: pw.input.value });
     if (r.step === '2fa') codeView(r, r.methods[0]); else signedIn(r);
   }));
 }

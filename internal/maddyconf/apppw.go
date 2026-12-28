@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"xzit.de/maddy-xzitgui/internal/util"
 )
 
 // maddy stores one password per mailbox, but asks several password sources in
@@ -48,7 +50,7 @@ func AppFiles(list []AppPassword) [AppSlots]string {
 		var ls []string
 		for _, p := range list {
 			if p.Slot == i+1 {
-				ls = append(ls, p.Address+": "+p.Hash+"\n")
+				ls = append(ls, util.MaddyName(p.Address)+": "+p.Hash+"\n")
 			}
 		}
 		slices.Sort(ls)
