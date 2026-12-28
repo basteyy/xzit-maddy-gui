@@ -127,15 +127,15 @@ Pages.settings = async (el, reload, sub) => {
     tls.addEventListener('change', upd);
     upd();
     const proxies = input({ value: c.trusted_proxies.join(', ') });
-    const idle = input({ type: 'number', min: 5, max: 1440, value: c.idle_minutes }), max = input({ type: 'number', min: 1, max: 168, value: c.max_hours }), req = check(T('se_req'), c.require_2fa);
+    const idle = input({ type: 'number', min: 5, max: 1440, value: c.idle_minutes }), max = input({ type: 'number', min: 1, max: 168, value: c.max_hours }), req = check(T('se_req'), c.require_2fa), boxes = check(T('se_boxlogin'), c.mailbox_login, T('se_boxlogin_h')), foreign = check(T('se_foreign'), c.forward_external, T('se_foreign_h'));
     add(box, [form(async () => {
-      const r = await save({ listen: listen.value.trim(), port: +port.value, tls: tls.value, cert_file: cert.value.trim(), key_file: key.value.trim(), trusted_proxies: splitList(proxies.value), idle_minutes: +idle.value, max_hours: +max.value, require_2fa: req.input.checked });
+      const r = await save({ listen: listen.value.trim(), port: +port.value, tls: tls.value, cert_file: cert.value.trim(), key_file: key.value.trim(), trusted_proxies: splitList(proxies.value), idle_minutes: +idle.value, max_hours: +max.value, require_2fa: req.input.checked, mailbox_login: boxes.input.checked, forward_external: foreign.input.checked });
       if (!r.restart) return;
       const url = (tls.value === 'off' ? 'http' : 'https') + '://' + location.hostname + ':' + port.value + '/';
       dialog({ title: T('se_restart_q'), body: h('p', { class: 'mb-0' }, T('se_restart_t', { u: url })), label: T('se_restart'), cancel: T('se_later'), submit: async () => { await post('settings/restart'); toast(T('se_restarting', { u: url })); setTimeout(() => { location.href = url; }, 4000); } });
     }, h('div', { class: 'row' }, h('div', { class: 'col-sm-8' }, field(T('se_listen'), listen, T('se_listen_h'))), h('div', { class: 'col-sm-4' }, field(T('se_port'), port))),
     field(T('se_tls'), tls, d.cert_kind && c.tls !== 'off' ? T('se_cert_kind', { k: T('ck_' + d.cert_kind) }) : ''), files, warn, field(T('se_proxies'), proxies, T('comma_hint')),
-    h('div', { class: 'row' }, h('div', { class: 'col-sm-6' }, field(T('se_idle'), unit(idle, T('se_minutes')))), h('div', { class: 'col-sm-6' }, field(T('se_max'), unit(max, T('se_hours'))))), req)]);
+    h('div', { class: 'row' }, h('div', { class: 'col-sm-6' }, field(T('se_idle'), unit(idle, T('se_minutes')))), h('div', { class: 'col-sm-6' }, field(T('se_max'), unit(max, T('se_hours'))))), req, boxes, foreign)]);
   }
 
   if (cur === 'codes') {
@@ -153,9 +153,12 @@ Pages.settings = async (el, reload, sub) => {
   if (cur === 'server') {
     const i = await get('integration').catch((e) => { box.append(note('bad-note', errText(e))); return null; });
     const ips = input({ value: c.public_ips.join(', ') }), res = input({ value: c.resolvers.join(', ') }), hist = input({ type: 'number', min: 0, max: 3650, value: c.history_days });
-    add(box, [i && panel(h('h2', {}, T('se_int')), i.done && i.apps ? h('p', { class: 'mb-0 good' }, icon('check-circle-fill'), ' ', T('se_int_done')) : i.possible
-      ? [h('p', {}, T(i.done ? 'se_int_app' : 'se_int_t')), h('details', { class: 'mb-3' }, h('summary', {}, T('se_diff')), h('pre', { class: 'diff mt-2' }, i.diff)), btn(T('se_int_do'), async () => { await post('integration'); toast(T('se_int_ok')); reload(); }, { cls: 'btn-primary' })]
-      : [h('p', {}, T(i.done ? 'se_int_appno' : 'se_int_no')), [...(i.done ? [] : ['tables', 'recv', 'send', 'forward', 'aliases']), 'app', 'app_use'].map((k) => h('div', { class: 'mb-3' }, h('div', { class: 'd-flex align-items-center' }, h('strong', { class: 'me-auto' }, T('sn_' + k)), copyBtn(i.snippets[k])), h('pre', { class: 'diff' }, i.snippets[k])))]),
+    // The blocks to insert by hand, by missing part.
+    const parts = { rules: ['tables', 'recv', 'send', 'forward', 'aliases'], apps: ['app', 'app_use'], filters: ['filter'], senders: ['senders', 'sender_use'] };
+    const lacks = i ? i.missing : [], some = lacks.length && !lacks.includes('rules'), list = lacks.map((k) => T('se_part_' + k)).join(', ');
+    add(box, [i && panel(h('h2', {}, T('se_int')), !lacks.length ? h('p', { class: 'mb-0 good' }, icon('check-circle-fill'), ' ', T('se_int_done')) : i.possible
+      ? [h('p', {}, T(some ? 'se_int_some' : 'se_int_t', { l: list })), h('details', { class: 'mb-3' }, h('summary', {}, T('se_diff')), h('pre', { class: 'diff mt-2' }, i.diff)), btn(T('se_int_do'), async () => { await post('integration'); toast(T('se_int_ok')); reload(); }, { cls: 'btn-primary' })]
+      : [h('p', {}, T(some ? 'se_int_someno' : 'se_int_no', { l: list })), lacks.flatMap((k) => parts[k]).map((k) => h('div', { class: 'mb-3' }, h('div', { class: 'd-flex align-items-center' }, h('strong', { class: 'me-auto' }, T('sn_' + k)), copyBtn(i.snippets[k])), h('pre', { class: 'diff' }, i.snippets[k])))]),
       form(() => save({ public_ips: splitList(ips.value), resolvers: splitList(res.value), history_days: +hist.value }), field(T('se_ips'), ips, T('se_ips_h')), field(T('se_res'), res, T('comma_hint')), field(T('se_hist'), unit(hist, T('se_days')), T('se_hist_h')))]);
   }
 
@@ -178,12 +181,31 @@ function showCodes(codes, then) {
     h('a', { class: 'btn btn-plain', download: 'maddy-xzitgui-recovery.txt', href: 'data:text/plain;charset=utf-8,' + encodeURIComponent(text + '\n') }, icon('download'), ' ', T('save'))], submit: () => {}, label: T('pr_codes_ok'), cancel: null, onclose: then });
 }
 
+// The parts of an account that administrators and mailboxes share.
+const withPassword = (title, f, extra) => { const pw = password({ autocomplete: 'current-password', autofocus: true }); dialog({ title, label: T('pr_next'), body: [extra, field(T('cur_password'), pw)], submit: () => f(pw.input.value) }); };
+const codeField = () => input({ class: 'form-control code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, autofocus: true });
+// setupTOTP connects an authenticator app. path is the group of routes.
+const setupTOTP = (path, done) => withPassword(T('pr_totp'), async (pw) => {
+  const s = await post(path + 'start', { password: pw });
+  const code = codeField();
+  const qr = h('div', { class: 'qr mb-3' });
+  qr.append(new DOMParser().parseFromString(s.svg, 'image/svg+xml').documentElement);
+  dialog({ title: T('pr_totp'), label: T('pr_activate'), body: [h('p', {}, T('pr_scan')), qr, h('details', { class: 'mb-3' }, h('summary', {}, T('pr_secret')), h('div', { class: 'd-flex align-items-center' }, h('span', { class: 'mono' }, s.secret.replace(/(.{4})/g, '$1 ').trim()), copyBtn(s.secret))), field(T('pr_code'), code)],
+    submit: async () => { const r = await post(path + 'confirm', { code: code.value }); toast(T('pr_2fa_on')); done(r); } });
+});
+const factor = (ic, title, text, on, setup, disable, opt = {}) => h('div', { class: 'd-flex flex-wrap gap-3 align-items-center py-3 border-top' }, icon(ic), h('div', { class: 'flex-fill w-50' }, h('strong', {}, title), ' ', on && h('span', { class: 'tag good' }, T('pr_active')), h('div', { class: 'soft' }, opt.blocked || text)),
+  on ? btn(T('pr_disable'), disable) : btn(T('pr_setup'), setup, { disabled: !!opt.blocked, cls: opt.due ? 'btn-primary' : 'btn-plain' }));
+const recoveryRow = (n, renew) => h('div', { class: 'd-flex flex-wrap gap-3 align-items-center pt-3 border-top' }, icon('key'), h('div', { class: 'flex-fill w-50' }, h('strong', {}, T('pr_codes')), h('div', { class: n < 3 ? 'bad' : 'soft' }, T('pr_codes_left', { n }))), btn(T('pr_codes_new'), () => withPassword(T('pr_codes_new'), renew)));
+const sessionTable = (sessions, current, reload) => {
+  const end = (key) => async () => { await post('me/sessions/drop', { key }); toast(T('pr_ended')); reload(); };
+  return [h('section', { class: 'panel' }, table([[T('time'), ''], ['IP', ''], ['', 'acts']], sessions.map((s) => [[dateTime(s.seen), h('div', { class: 'soft small text-break' }, s.agent)], s.ip, s.key === current ? h('span', { class: 'tag' }, T('pr_this')) : btn(T('pr_end'), end(s.key))]))),
+    sessions.length > 2 && h('p', {}, btn(T('pr_end_all'), end('')))];
+};
+
 Pages.profile = async (el, reload) => {
   const me = App.me = await get('me');
   const { sessions, current } = await get('me/sessions');
   const finish = (r) => { App.me = r.me || r; const go = () => { if (!App.me.must) start(); else reload(); }; if (r.codes) showCodes(r.codes, go); else go(); };
-  const withPw = (title, f, extra) => { const pw = password({ autocomplete: 'current-password', autofocus: true }); dialog({ title, label: T('pr_next'), body: [extra, field(T('cur_password'), pw)], submit: () => f(pw.input.value) }); };
-  const codeField = () => input({ class: 'form-control code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, autofocus: true });
 
   const cur = password({ autocomplete: 'current-password' }), neu = password({}, true), rep = password();
   const pwBtn = h('button', { class: 'btn btn-primary' }, T('pr_password'));
@@ -195,35 +217,24 @@ Pages.profile = async (el, reload) => {
     finish(r);
   }); });
 
-  const totp = () => withPw(T('pr_totp'), async (pw) => {
-    const s = await post('me/totp/start', { password: pw });
-    const code = codeField();
-    const qr = h('div', { class: 'qr mb-3' });
-    qr.append(new DOMParser().parseFromString(s.svg, 'image/svg+xml').documentElement);
-    dialog({ title: T('pr_totp'), label: T('pr_activate'), body: [h('p', {}, T('pr_scan')), qr, h('details', { class: 'mb-3' }, h('summary', {}, T('pr_secret')), h('div', { class: 'd-flex align-items-center' }, h('span', { class: 'mono' }, s.secret.replace(/(.{4})/g, '$1 ').trim()), copyBtn(s.secret))), field(T('pr_code'), code)],
-      submit: async () => { const r = await post('me/totp/confirm', { code: code.value }); toast(T('pr_2fa_on')); finish(r); } });
-  });
   const mail = () => {
     const to = input({ type: 'email', value: me.email });
-    withPw(T('pr_mail'), async (pw) => {
+    withPassword(T('pr_mail'), async (pw) => {
       await post('me/email/start', { password: pw, email: to.value });
       const code = codeField();
       dialog({ title: T('pr_mail'), label: T('pr_activate'), body: [h('p', {}, T('code_sent')), field(T('pr_code'), code)], submit: async () => { const r = await post('me/email/confirm', { code: code.value }); toast(T('pr_2fa_on')); finish(r); } });
     }, field(T('pr_mail_to'), to, T('pr_mail_to_h')));
   };
-  const off = (m, t) => () => withPw(t, async (pw) => { const r = await post('me/2fa/off', { password: pw, method: m }); toast(T('pr_2fa_off')); finish(r); });
-  const factor = (ic, title, text, on, setup, disable, blocked) => h('div', { class: 'd-flex flex-wrap gap-3 align-items-center py-3 border-top' }, icon(ic), h('div', { class: 'flex-fill w-50' }, h('strong', {}, title), ' ', on && h('span', { class: 'tag good' }, T('pr_active')), h('div', { class: 'soft' }, blocked || text)),
-    on ? btn(T('pr_disable'), disable) : btn(T('pr_setup'), setup, { disabled: !!blocked, cls: me.must === '2fa' ? 'btn-primary' : 'btn-plain' }));
-
+  const off = (m, t) => () => withPassword(t, async (pw) => { const r = await post('me/2fa/off', { password: pw, method: m }); toast(T('pr_2fa_off')); finish(r); });
   const lang = select([['de', LANG_NAMES.de], ['en', LANG_NAMES.en]], LANG), theme = select([['', T('theme_auto')], ['light', T('theme_light')], ['dark', T('theme_dark')]], stored('mxg-theme'));
   lang.addEventListener('change', () => setLang(lang.value));
   theme.addEventListener('change', () => setTheme(theme.value));
 
   const two = h('section', { class: 'panel panel-pad' }, h('h2', {}, T('pr_2fa')), h('p', { class: 'soft' }, T('pr_2fa_t')),
-    factor('shield-check', T('pr_totp'), T('pr_totp_t'), me.totp, totp, off('totp', T('pr_totp'))), factor('envelope', T('pr_mail'), T('pr_mail_t'), me.email_code, mail, off('email', T('pr_mail')), !me.email_code && !me.mail_ready ? T('pr_mail_nr') : ''),
-    (me.totp || me.email_code) && h('div', { class: 'd-flex flex-wrap gap-3 align-items-center pt-3 border-top' }, icon('key'), h('div', { class: 'flex-fill w-50' }, h('strong', {}, T('pr_codes')), h('div', { class: me.recovery < 3 ? 'bad' : 'soft' }, T('pr_codes_left', { n: me.recovery }))), btn(T('pr_codes_new'), () => withPw(T('pr_codes_new'), async (pw) => finish(await post('me/recovery', { password: pw }))))));
+    factor('phone', T('pr_totp'), T('pr_totp_t'), me.totp, () => setupTOTP('me/totp/', finish), off('totp', T('pr_totp')), { due: me.must === '2fa' }), factor('envelope', T('pr_mail'), T('pr_mail_t'), me.email_code, mail, off('email', T('pr_mail')), { due: me.must === '2fa', blocked: !me.email_code && !me.mail_ready ? T('pr_mail_nr') : '' }),
+    (me.totp || me.email_code) && recoveryRow(me.recovery, async (pw) => finish(await post('me/recovery', { password: pw }))));
 
   add(el, [pagehead(T('nav_profile')), h('div', { class: 'narrow' }, me.must && note('warn-note', T('must_' + me.must)),
     me.must === 'password' ? pwForm : me.must === '2fa' ? two : [two, pwForm, panel(h('h2', {}, T('pr_look')), h('div', { class: 'row' }, h('div', { class: 'col-sm-6' }, field(T('language'), lang)), h('div', { class: 'col-sm-6' }, field(T('theme'), theme)))),
-      h('h2', {}, T('pr_sessions')), h('section', { class: 'panel' }, table([[T('time'), ''], ['IP', ''], ['', 'acts']], sessions.map((s) => [[dateTime(s.seen), h('div', { class: 'soft small text-break' }, s.agent)], s.ip, s.key === current ? h('span', { class: 'tag' }, T('pr_this')) : btn(T('pr_end'), async () => { await post('me/sessions/drop', { key: s.key }); reload(); })])))])]);
+      h('h2', {}, T('pr_sessions')), sessionTable(sessions, current, reload)])]);
 };

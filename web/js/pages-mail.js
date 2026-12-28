@@ -24,6 +24,7 @@ Pages.overview = async (el, reload) => {
   add(el, [pagehead(T('nav_overview'), tools),
     st.conf_error && note('bad-note', T('conf_bad', { e: st.conf_error })),
     !st.conf_error && !c.integrated && note('warn-note', T('need_int'), ' ', isSuper() ? h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server' }, T('need_int_btn'))) : T('need_int_super')),
+    c.integrated && !(c.app_passwords && c.filters && c.senders) && isSuper() && note('warn-note', T('need_int_some'), h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server' }, T('need_int_btn')))),
     st.stale && note('warn-note', T('conf_stale'), h('div', {}, btn(T('srv_restart'), act('restart'), { cls: 'btn-primary' }))),
     !d.stats.online && note('warn-note', T('journal_off')),
     h('section', { class: 'panel flow' },
@@ -39,23 +40,25 @@ Pages.overview = async (el, reload) => {
 // --- mailboxes ---
 function clientTable(address, host, pw) {
   const row = (l, v, extra) => h('tr', {}, h('td', { class: 'soft ps-0' }, l), h('td', {}, h('span', { class: 'mono' }, v), extra && h('div', { class: 'soft' }, extra)), h('td', { class: 'text-end pe-0' }, copyBtn(v)));
-  return h('table', { class: 'table' }, h('tbody', {}, row(T('login_name'), address), pw && row(T('password'), pw), row(T('mb_imap'), host, T('mb_client_ssl', { p: 993 })), row(T('mb_smtp'), host, T('mb_client_ssl', { p: 465 }))));
+  return h('table', { class: 'table client' }, h('tbody', {}, row(T('login_name'), address), pw && row(T('password'), pw), row(T('mb_imap'), host, T('mb_client_ssl', { p: 993 })), row(T('mb_smtp'), host, T('mb_client_ssl', { p: 465 }))));
 }
 function clientInfo(address, host, pw) {
   dialog({ title: T('mb_client') + ' ' + address, body: [h('p', {}, T('mb_client_t')), pw && note('warn-note', T('mb_pw_once')), clientTable(address, host, pw)] });
 }
 
-// App passwords: one per device, each can be removed on its own.
-function appPasswords(m, d, reload) {
-  let changed = false;
+// App passwords: one per device, each can be removed on its own. The list works
+// for administrators and for the owner of the mailbox; on.create and on.remove
+// make the difference.
+function appPanel(m, d, on) {
+  const own = App.me.role === 'mailbox';
   const body = h('div', {});
   const box = h('div', { class: 'note bad-note', role: 'alert', hidden: true });
-  const run = async (f) => { box.hidden = true; try { await f(); changed = true; } catch (e) { box.textContent = errText(e); box.hidden = false; } };
+  const run = async (f) => { box.hidden = true; try { await f(); if (on.changed) on.changed(); } catch (e) { box.textContent = errText(e); box.hidden = false; } };
   const row = (p) => {
     const el = h('li', {});
-    const plain = () => el.replaceChildren(h('div', { class: 'grow' }, h('strong', { class: 'text-break' }, p.name), h('div', { class: 'soft small' }, T('app_since', { t: dateTime(p.created), n: p.by || '–' }))), iconBtn('trash', T('app_del', { n: p.name }), confirm, true));
+    const plain = () => el.replaceChildren(h('div', { class: 'grow' }, h('strong', { class: 'text-break' }, p.name), h('div', { class: 'soft small' }, T(!p.by || p.by === m.address ? 'app_since_own' : 'app_since', { t: dateTime(p.created), n: p.by }))), iconBtn('trash', T('app_del', { n: p.name }), confirm, true));
     const confirm = () => {
-      const yes = btn(T('del'), () => run(async () => { await post('mailboxes/apps/delete', { id: p.id }); m.apps = m.apps.filter((x) => x !== p); draw(); toast(T('app_deleted', { n: p.name })); }), { cls: 'btn-danger' });
+      const yes = btn(T('del'), () => run(async () => { await on.remove(p); m.apps = m.apps.filter((x) => x !== p); draw(); toast(T('app_deleted', { n: p.name })); }), { cls: 'btn-danger' });
       el.replaceChildren(h('div', { class: 'grow' }, T('app_del_q', { n: p.name })), btn(T('cancel'), plain, { cls: 'btn-plain' }), yes);
       yes.focus();
     };
@@ -63,20 +66,26 @@ function appPasswords(m, d, reload) {
     return el;
   };
   const draw = (fresh) => {
-    const name = input({ maxlength: 60, placeholder: T('app_name_ph'), autofocus: true });
-    const make = btn(T('app_new'), () => run(async () => { const p = await post('mailboxes/apps', { address: m.address, name: name.value }); m.apps.push(p); draw(p); }), { cls: 'btn-primary' });
+    const name = input({ maxlength: 60, placeholder: T('app_name_ph'), autofocus: !own });
+    const make = btn(T('app_new'), () => run(async () => { const p = await on.create(name.value); m.apps.push(p); draw(p); }), { cls: 'btn-primary' });
     name.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); make.click(); } });
     body.replaceChildren(...[
-      fresh ? note('', h('strong', {}, T('app_made', { n: fresh.name })), h('div', { class: 'app-pw' }, h('span', { class: 'mono' }, fresh.password), copyBtn(fresh.password)), h('div', {}, T('app_once'))) : h('p', {}, T('app_t')),
+      fresh ? note('', h('strong', {}, T('app_made', { n: fresh.name })), h('div', { class: 'app-pw' }, h('span', { class: 'mono' }, fresh.password), copyBtn(fresh.password)), h('div', {}, T('app_once'))) : h('p', {}, T(own ? 'app_t_own' : 'app_t')),
       m.apps.length > 0 && h('ul', { class: 'app-list' }, m.apps.map(row)), box,
-      fresh ? [h('h3', { class: 'h6 mt-4' }, T('app_rest')), clientTable(m.address, d.hostname), h('div', { class: 'mb-3' }, btn(T('app_more'), () => draw(), { icon: 'plus-lg' }))]
+      fresh ? [!own && [h('h3', { class: 'h6 mt-4' }, T('app_rest')), clientTable(m.address, d.hostname)], h('div', { class: 'mb-3' }, btn(T('app_more'), () => draw(), { icon: 'plus-lg' }))]
         : m.apps.length < 10 ? field(T('app_name'), h('div', { class: 'input-group' }, name, make)) : h('p', { class: 'soft' }, T('err_app_limit')),
       h('p', { class: 'soft small mb-0' }, T('app_when')),
-    ].flat().filter(Boolean));
+    ].flat(2).filter(Boolean));
   };
-  if (d.apps_ready) draw();
-  else body.append(note('warn-note', T('app_need'), isSuper() ? h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server', onclick: () => dlg.hide() }, T('need_int_btn'))) : h('div', {}, T('need_int_super'))));
-  const dlg = dialog({ title: T('app_title') + ' ' + m.address, body, onclose: () => { if (changed) reload(); } });
+  if (d.apps_ready && m.login !== false) draw();
+  else if (d.apps_ready) body.append(note('warn-note', T('app_nologin')));
+  else body.append(note('warn-note', T('app_need'), own ? h('div', {}, T('app_need_own')) : isSuper() ? h('div', {}, h('a', { class: 'btn btn-primary', href: '#/settings/server', onclick: on.leave }, T('need_int_btn'))) : h('div', {}, T('need_int_super'))));
+  return body;
+}
+function appPasswords(m, d, reload) {
+  let changed = false;
+  const dlg = dialog({ title: T('app_title') + ' ' + m.address, onclose: () => { if (changed) reload(); },
+    body: appPanel(m, d, { create: (name) => post('mailboxes/apps', { address: m.address, name }), remove: (p) => post('mailboxes/apps/delete', { id: p.id }), changed: () => { changed = true; }, leave: () => dlg.hide() }) });
 }
 
 Pages.mailboxes = async (el, reload) => {
@@ -128,10 +137,12 @@ Pages.mailboxes = async (el, reload) => {
     list.replaceChildren(table([[T('address'), ''], [T('mb_msgs'), 'num'], [T('mb_size'), 'num'], [T('recv'), ''], [T('send'), ''], ['', 'acts']],
       rows.map((m) => [
         [h('strong', { class: 'text-break' }, m.address), m.aliases.length ? h('div', { class: 'soft small' }, T('mb_aliases', { l: m.aliases.join(', ') })) : null,
-          m.apps.length ? h('div', { class: 'soft small' }, T(m.apps.length === 1 ? 'app_count1' : 'app_count', { n: m.apps.length })) : null,
+          h('div', { class: 'small' }, h('button', { type: 'button', class: 'btn btn-link btn-line', onclick: () => appPasswords(m, d, reload) }, m.apps.length ? T('app_count', { n: m.apps.length }) : T('app_count0'))),
+          m.forward && h('div', { class: 'small text-break' }, T(m.forward.enabled ? (m.forward.keep ? 'mb_fw_copy' : 'mb_fw') : 'mb_fw_off', { l: m.forward.targets.join(', ') })),
+          m.totp && h('div', { class: 'small' }, h('button', { type: 'button', class: 'btn btn-link btn-line', onclick: () => ask(T('mb_2fa_q', { a: m.address }), T('mb_2fa_t'), T('mb_2fa_do'), async () => { await post('mailboxes/2fa-off', { address: m.address }); toast(T('pr_2fa_off')); reload(); }) }, T('mb_2fa'))),
           !m.login && h('div', { class: 'tag warn' }, T('mb_nologin')), !m.storage && h('div', { class: 'tag warn' }, T('mb_nostore'))],
         d.usage ? num(m.messages) : '–', d.usage ? bytes(m.bytes) : '–', sw('recv', m), sw('send', m),
-        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), (m.login || d.apps_ready) && iconBtn('phone', T('app_title'), () => appPasswords(m, d, reload)), iconBtn('trash', T('del'), () => remove(m), true)],
+        [iconBtn('info-circle', T('mb_client'), () => clientInfo(m.address, d.hostname)), iconBtn('key', T('mb_pw'), () => changePw(m)), iconBtn('phone', T('app_title'), () => appPasswords(m, d, reload)), iconBtn('trash', T('del'), () => remove(m), true)],
       ])));
   };
   search.addEventListener('input', draw);
@@ -152,11 +163,11 @@ Pages.aliases = async (el, reload) => {
     const targets = h('textarea', { class: 'form-control mono', rows: 4, spellcheck: 'false', autocapitalize: 'none' });
     targets.value = a ? a.targets.join('\n') : '';
     const noteIn = input({ value: a ? a.note || '' : '', maxlength: 200 });
-    const on = check(T('al_enabled'), a ? a.enabled : true);
-    dialog({ title: a ? T('al_edit') : T('al_new'), body: [field(T('address'), h('div', { class: 'input-group' }, name, sel), T('al_copy_h')), field(T('al_targets'), targets, T('al_targets_h')), field(T('al_note') + ' (' + T('optional') + ')', noteIn), on],
+    const on = check(T('al_enabled'), a ? a.enabled : true), own = a && a.own, as = check(T('al_sendas'), a ? !a.no_send_as : true, T('al_sendas_h'));
+    dialog({ title: a ? T('al_edit') : T('al_new'), body: [field(T('address'), h('div', { class: 'input-group' }, name, sel), T('al_copy_h')), field(T('al_targets'), targets, T('al_targets_h')), field(T('al_note') + ' (' + T('optional') + ')', noteIn), !own && d.senders && as, on],
       submit: async () => {
         const address = name.value.trim().toLowerCase() + '@' + sel.value;
-        await post('aliases', { address, old: a ? a.address : '', targets: targets.value.split(/[\s,;]+/).filter(Boolean), note: noteIn.value.trim(), enabled: on.input.checked });
+        await post('aliases', { address, old: a ? a.address : '', targets: targets.value.split(/[\s,;]+/).filter(Boolean), note: noteIn.value.trim(), enabled: on.input.checked, no_send_as: !own && !as.input.checked });
         toast(T('al_saved', { a: address }));
         reload();
       } });
@@ -167,7 +178,7 @@ Pages.aliases = async (el, reload) => {
   const manual = Object.entries(d.manual || {});
   add(el, [pagehead(T('nav_aliases'), add1), !d.integrated && note('warn-note', T('need_int')),
     h('section', { class: 'panel' }, d.aliases.length ? table([[T('address'), ''], [T('al_targets'), 'wide'], [T('al_note'), ''], [T('state'), ''], ['', 'acts']],
-      d.aliases.map((a) => [h('strong', { class: 'text-break' }, a.address), targetList(a.targets), a.note || '', h('span', { class: 'tag ' + (a.enabled ? 'good' : 'warn') }, a.enabled ? T('on') : T('off')),
+      d.aliases.map((a) => [h('strong', { class: 'text-break' }, a.address), targetList(a.targets), [a.note, a.own && h('div', { class: 'soft small' }, T('al_own')), a.no_send_as && h('div', { class: 'soft small' }, T('al_nosendas'))], h('span', { class: 'tag ' + (a.enabled ? 'good' : 'warn') }, a.enabled ? T('on') : T('off')),
         [iconBtn('pencil', T('edit'), () => edit(a)), iconBtn('trash', T('del'), () => ask(T('al_del_q', { a: a.address }), T('al_del_t'), T('del'), async () => { await post('aliases/delete', { address: a.address }); toast(T('al_deleted', { a: a.address })); reload(); }), true)]]))
       : empty(T('al_none'))),
     d.aliases.some((a) => a.targets.some((t) => !local(t))) && h('p', { class: 'soft narrow' }, T('al_fwd_note')),
@@ -200,6 +211,8 @@ Pages.domains = async (el, reload) => {
 
 // --- statistics ---
 const KINDS = { received: 'good', delivered: 'good', sent: '', deferred: 'warn', spam: 'warn', bounced: 'bad', rejected: 'bad', aborted: 'warn' };
+// rcptStates lists recipients whose mail ended differently.
+const rcptStates = (l) => h('div', {}, l.map((x) => h('div', { class: 'mb-1 text-break' }, x.to, ' ', h('span', { class: 'tag ' + (KINDS[x.state] || '') }, T('k_' + x.state)), x.why && h('div', { class: 'soft small why' }, x.why))));
 Pages.stats = async (el) => {
   const range = select([['7', T('st_7')], ['30', T('st_30')], ['90', T('st_90')], ['365', T('st_365')]], '30', { 'aria-label': T('st_range') });
   const scope = select([['', T('st_all')]], '', { 'aria-label': T('st_scope') });
@@ -237,8 +250,8 @@ Pages.stats = async (el) => {
     keep.textContent = r.days ? T('hi_keep', { n: r.days }) : '';
     const more = r.mails.splice(shown);
     hist.replaceChildren(r.days === 0 ? empty(T('hi_offmsg')) : !r.mails.length ? empty(T('hi_none')) : table([[T('time'), 'text-nowrap'], [T('hi_from'), ''], [T('hi_to'), ''], [T('state'), '']],
-      r.mails.map((m) => [dateTime(m.t), h('span', { class: 'text-break' }, m.from || T('nullsender')), (m.to || []).map((x) => h('div', { class: 'text-break' }, x)),
-        h('div', {}, h('span', { class: 'tag ' + (KINDS[m.state] || '') }, T('k_' + m.state)), m.state === 'aborted' && h('div', { class: 'small why' }, T('hi_aborted')), m.why && h('div', { class: 'soft small text-break why' }, m.why))])));
+      r.mails.map((m) => [dateTime(m.t), h('span', { class: 'text-break' }, m.from || T('nullsender')), m.each && m.k === 'out' ? rcptStates(m.each) : (m.to || []).map((x) => h('div', { class: 'text-break' }, x)),
+        h('div', {}, h('span', { class: 'tag ' + (KINDS[m.state] || '') }, T('k_' + m.state)), m.state === 'aborted' && h('div', { class: 'small why' }, T('hi_aborted')), m.k === 'in' && m.each && [h('div', { class: 'soft small' }, T('hi_forward')), rcptStates(m.each)], !m.each && m.why && h('div', { class: 'soft small text-break why' }, m.why))])));
     if (more.length) hist.append(h('div', { class: 'p-3 text-center border-top' }, btn(T('hi_more'), () => { shown += 75; return loadHist(); })));
   };
   let timer;

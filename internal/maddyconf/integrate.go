@@ -101,8 +101,31 @@ func IsIntegrated(f *File) bool {
 	return true
 }
 
-// Integrate adds the blocks for switches, aliases, forwarding and app
-// passwords. An unusual password source only costs the app passwords.
+// Parts that can be missing in maddy.conf.
+const (
+	PartRules   = "rules"
+	PartApps    = "apps"
+	PartFilters = "filters"
+	PartSenders = "senders"
+)
+
+// Missing returns the parts maddy.conf does not contain yet.
+func Missing(f *File) []string {
+	out := []string{}
+	for _, p := range []struct {
+		name string
+		has  func(*File) bool
+	}{{PartRules, IsIntegrated}, {PartApps, HasAppPasswords}, {PartFilters, HasFilters}, {PartSenders, HasSenders}} {
+		if !p.has(f) {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
+// Integrate adds the blocks for switches, aliases and forwarding. App
+// passwords, filters and the table of senders are added if the layout of
+// maddy.conf allows it; without them only these functions are missing.
 func Integrate(f *File, dir string) (string, error) {
 	text, err := integrateRules(f, dir)
 	if err != nil {
@@ -111,8 +134,15 @@ func Integrate(f *File, dir string) (string, error) {
 	if f, err = Parse(text); err != nil {
 		return "", err
 	}
-	if t, err := integrateApp(f, dir); err == nil {
-		return t, nil
+	for _, part := range []func(*File, string) (string, error){integrateApp, integrateFilters, integrateSenders} {
+		t, err := part(f, dir)
+		if err != nil {
+			continue
+		}
+		if f, err = Parse(t); err != nil {
+			return "", err
+		}
+		text = t
 	}
 	return text, nil
 }
@@ -183,13 +213,16 @@ func integrateRules(f *File, dir string) (string, error) {
 // Snippets returns the blocks for a manual installation.
 func Snippets(dir string) map[string]string {
 	return map[string]string{
-		"tables":  strings.TrimSpace(tables(dir)),
-		"recv":    strings.TrimSpace(recvBlock),
-		"send":    strings.TrimSpace(sendBlock),
-		"forward": forwardBlock,
-		"aliases": "optional_step file " + dir + "/aliases",
-		"app":     strings.TrimSpace(appBlock(dir, "local_authdb")),
-		"app_use": "auth &" + appName,
+		"tables":     strings.TrimSpace(tables(dir)),
+		"recv":       strings.TrimSpace(recvBlock),
+		"send":       strings.TrimSpace(sendBlock),
+		"forward":    forwardBlock,
+		"aliases":    "optional_step file " + dir + "/aliases",
+		"app":        strings.TrimSpace(appBlock(dir, "local_authdb")),
+		"app_use":    "auth &" + appName,
+		"filter":     "imap_filter {\n        " + filterCmd(dir) + "\n    }",
+		"senders":    "table.chain " + sendersName + " {\n    # here: the steps of local_rewrites without " + dir + "/aliases\n    optional_step file " + dir + "/senders\n}",
+		"sender_use": "prepare_email &" + sendersName,
 	}
 }
 

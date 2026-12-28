@@ -40,6 +40,8 @@ type Config struct {
 	IdleMinutes    int      `json:"idle_minutes"`
 	MaxHours       int      `json:"max_hours"`
 	Require2FA     bool     `json:"require_2fa"`
+	MailboxLogin   bool     `json:"mailbox_login"`
+	ForwardOut     bool     `json:"forward_external"` // mailboxes may forward to foreign addresses
 	HistoryDays    int      `json:"history_days"`
 	Resolvers      []string `json:"resolvers"`
 	PublicIPs      []string `json:"public_ips"`
@@ -61,7 +63,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		Port: 8088, TLS: "auto", TrustedProxies: []string{"127.0.0.1", "::1"},
-		IdleMinutes: 30, MaxHours: 12, HistoryDays: 30,
+		IdleMinutes: 30, MaxHours: 12, MailboxLogin: true, ForwardOut: true, HistoryDays: 30,
 		Resolvers: []string{"1.1.1.1", "9.9.9.9"}, PublicIPs: []string{},
 		SMTP: SMTP{Port: 587, Security: "starttls"}, Minified: true,
 		BackupAuto: "off", BackupKeep: 7, BackupMail: true,

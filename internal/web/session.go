@@ -17,7 +17,9 @@ const cookieName = "mxg_session"
 
 type session struct {
 	Key     string    `json:"key"` // public handle, not the token
-	Admin   string    `json:"-"`
+	Admin   string    `json:"-"`   // ID of the administrator or "box:" and the address
+	Box     string    `json:"-"`   // address, if a mailbox is signed in
+	Print   string    `json:"-"`   // fingerprint of the mailbox password
 	CSRF    string    `json:"-"`
 	IP      string    `json:"ip"`
 	Agent   string    `json:"agent"`
@@ -34,6 +36,7 @@ type pendingLogin struct {
 	code    string
 	codeAt  time.Time
 	codeN   int
+	print   string // fingerprint of the mailbox password
 }
 
 type sessions struct {
@@ -57,12 +60,17 @@ func newSessions() *sessions {
 
 func hashToken(t string) string { h := sha256.Sum256([]byte(t)); return hex.EncodeToString(h[:]) }
 
-func (s *sessions) create(admin, ip, agent string) (token string, se session) {
-	token = util.RandomToken(32)
+// boxID is the owner of the sessions of a mailbox. IDs of administrators never
+// contain a colon.
+func boxID(addr string) string { return "box:" + addr }
+
+func (s *sessions) create(se session, ip, agent string) (string, session) {
+	token := util.RandomToken(32)
 	if len(agent) > 200 {
 		agent = agent[:200]
 	}
-	se = session{Key: util.RandomToken(8), Admin: admin, CSRF: util.RandomToken(20), IP: ip, Agent: agent, Created: time.Now(), Seen: time.Now()}
+	se.Key, se.CSRF, se.IP, se.Agent = util.RandomToken(8), util.RandomToken(20), ip, agent
+	se.Created, se.Seen = time.Now(), time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[hashToken(token)] = &se
@@ -90,6 +98,17 @@ func (s *sessions) touch(token string) {
 	defer s.mu.Unlock()
 	if se := s.m[hashToken(token)]; se != nil {
 		se.Seen = time.Now()
+	}
+}
+
+// setPrint keeps a session alive after its owner changed the password.
+func (s *sessions) setPrint(key, print string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, se := range s.m {
+		if se.Key == key {
+			se.Print = print
+		}
 	}
 }
 

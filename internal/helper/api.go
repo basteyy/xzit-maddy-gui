@@ -47,6 +47,13 @@ type Account struct {
 	Bytes    int64  `json:"bytes"`
 }
 
+// AccountPrint tells whether a password is right and names the state of the
+// stored one, so that sessions end when it changes.
+type AccountPrint struct {
+	OK    bool   `json:"ok"`
+	Print string `json:"print"`
+}
+
 // Accounts is the answer of accounts.list.
 type Accounts struct {
 	List  []Account `json:"accounts"`
@@ -96,8 +103,7 @@ type DKIM struct {
 
 // Integration shows what would change in maddy.conf.
 type Integration struct {
-	Done     bool              `json:"done"`
-	Apps     bool              `json:"apps"`
+	Missing  []string          `json:"missing"` // see maddyconf.Missing
 	Possible bool              `json:"possible"`
 	Diff     string            `json:"diff"`
 	Snippets map[string]string `json:"snippets"`

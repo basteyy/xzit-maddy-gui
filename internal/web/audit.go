@@ -36,7 +36,13 @@ func (s *Server) audit(name, ip, action, target string) {
 	json.NewEncoder(f).Encode(auditEntry{time.Now().UTC(), name, ip, action, target})
 }
 
-func (c *reqCtx) log(action, target string) { c.s.audit(c.admin.Name, c.ip, action, target) }
+func (c *reqCtx) log(action, target string) {
+	name := c.admin.Name
+	if c.sess.Box != "" {
+		name = c.sess.Box
+	}
+	c.s.audit(name, c.ip, action, target)
+}
 
 func (s *Server) auditList(*reqCtx) (any, error) {
 	s.auditMu.Lock()

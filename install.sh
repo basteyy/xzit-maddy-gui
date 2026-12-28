@@ -182,7 +182,10 @@ systemctl stop maddy-xzitgui.service maddy-xzitgui-helper.service 2>/dev/null ||
 id maddygui >/dev/null 2>&1 || useradd -rU -s /usr/sbin/nologin -d "$data" -c "maddy xzitgui" maddygui
 install -d -m 0755 "$app" "$app/bin" "$etc"
 install -d -o maddygui -g maddygui -m 0700 "$etc/web" "$data"
+old=$("$app/bin/maddy-xzitgui" version 2>/dev/null || true)
 install -m 0755 "$bin" "$app/bin/maddy-xzitgui"
+new=$("$app/bin/maddy-xzitgui" version)
+if [ -n "$old" ]; then info "Neu: $new, vorher: $old" "New: $new, before: $old"; else info "Version $new" "Version $new"; fi
 install -m 0755 "$src/deploy/get-certificate" "$src/uninstall.sh" "$app/bin/"
 ln -sfn "$app/bin/maddy-xzitgui" /usr/local/bin/maddy-xzitgui
 rm -rf "$app/web.new"
@@ -233,7 +236,11 @@ if [ "$integrate" = 1 ]; then
     systemctl enable --now maddy.service >/dev/null 2>&1 || true
   fi
   if out=$("$app/bin/maddy-xzitgui" integrate 2>&1); then
-    info "maddy.conf enthält Schalter, Aliase und App-Passwörter" "maddy.conf contains switches, aliases and app passwords"
+    case "$out" in
+      *missing:*) info "maddy.conf erweitert, es fehlt noch: ${out##*missing: }" "maddy.conf extended, still missing: ${out##*missing: }"
+        info "Diese Zeilen stehen unter Einstellungen, Mailserver." "You find these lines under Settings, Mail server." ;;
+      *) info "maddy.conf enthält alles für Schalter, Aliase, App-Passwörter, Filter und Weiterleitungen" "maddy.conf contains everything for switches, aliases, app passwords, filters and forwarding" ;;
+    esac
   else
     info "maddy.conf wurde nicht geändert: $out" "maddy.conf was not changed: $out"
     info "Das lässt sich später unter Einstellungen, Mailserver nachholen." "You can do this later under Settings, Mail server."

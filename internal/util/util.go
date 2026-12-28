@@ -19,6 +19,9 @@ import (
 // Version is set at build time (-ldflags "-X .../util.Version=...").
 var Version = "dev"
 
+// Build is the time the program was built, set the same way.
+var Build = ""
+
 var (
 	domainRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$`)
 	// "+" is reserved for sub-addressing (user+tag@domain) in maddy's default

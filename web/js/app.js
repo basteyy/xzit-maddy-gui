@@ -8,17 +8,21 @@ const NAV = [
 const stored = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const store = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode */ } };
 
+// A mailbox that signed in itself only has its own area. The server enforces this,
+// here it only decides what is shown.
+const isBox = () => App.me && App.me.role === 'mailbox';
+
 function setLang(l) {
   LANG = l;
   store('mxg-lang', l);
   document.documentElement.lang = l;
-  if (App.me) { App.me.lang = l; post('me', { lang: l }).catch(fail); }
+  if (App.me && !isBox()) { App.me.lang = l; post('me', { lang: l }).catch(fail); }
   start();
 }
 function setTheme(t) {
   store('mxg-theme', t);
   window.mxgTheme();
-  if (App.me) { App.me.theme = t; post('me', { theme: t }).catch(fail); }
+  if (App.me && !isBox()) { App.me.theme = t; post('me', { theme: t }).catch(fail); }
 }
 function menus() {
   const drop = (ic, title, items) => h('div', { class: 'dropdown' }, h('button', { type: 'button', class: 'btn btn-icon', 'data-bs-toggle': 'dropdown', 'aria-expanded': 'false', title, 'aria-label': title }, icon(ic)),
@@ -29,7 +33,18 @@ function menus() {
     drop({ light: 'sun', dark: 'moon' }[theme] || 'circle-half', T('theme'), [[T('theme_auto'), redo(''), !theme], [T('theme_light'), redo('light'), theme === 'light'], [T('theme_dark'), redo('dark'), theme === 'dark']])];
 }
 
+const version = () => ['Version ' + App.me.version, App.me.build && [h('br'), T('built', { t: dateTime(App.me.build) })]];
+const logoutBtn = () => iconBtn('box-arrow-right', T('logout'), async () => { await post('logout'); App.me = null; start(); });
+
+// frameBox is the page around the own area of a mailbox, without navigation.
+function frameBox() {
+  document.getElementById('app').replaceChildren(h('div', { class: 'solo' },
+    h('header', { class: 'topbar' }, h('div', { class: 'brand me-auto' }, h('img', { src: '/img/favicon.svg', alt: '' }), h('span', {}, 'maddy xzitgui')), menus(), logoutBtn()),
+    h('main', { class: 'main', id: 'main' })));
+}
+
 function frame() {
+  if (isBox()) return frameBox();
   const nav = h('nav', { 'aria-label': 'maddy xzitgui' });
   if (!App.me.must) {
     for (const n of NAV) {
@@ -40,10 +55,10 @@ function frame() {
     if (nav.lastChild.tagName === 'HR') nav.lastChild.remove();
   }
   const brand = () => h('a', { class: 'brand', href: '#/overview' }, h('img', { src: '/img/favicon.svg', alt: '' }), h('span', {}, 'maddy xzitgui'));
-  const rail = h('aside', { class: 'rail offcanvas-lg offcanvas-start', id: 'rail', tabindex: '-1', 'aria-label': T('menu') }, h('div', { class: 'rail-in' }, brand(), nav, h('div', { class: 'rail-foot' }, 'Version ' + App.me.version, h('br'), h('a', { href: 'https://maddy.xzit.de', target: '_blank', rel: 'noopener' }, 'maddy.xzit.de'))));
+  const rail = h('aside', { class: 'rail offcanvas-lg offcanvas-start', id: 'rail', tabindex: '-1', 'aria-label': T('menu') }, h('div', { class: 'rail-in' }, brand(), nav, h('div', { class: 'rail-foot' }, version(), h('br'), h('a', { href: 'https://maddy.xzit.de', target: '_blank', rel: 'noopener' }, 'maddy.xzit.de'))));
   const top = h('header', { class: 'topbar' }, h('button', { type: 'button', class: 'btn btn-icon d-lg-none', 'data-bs-toggle': 'offcanvas', 'data-bs-target': '#rail', 'aria-label': T('menu') }, icon('list')), h('div', { class: 'd-lg-none me-auto' }, brand()), menus(),
     h('a', { class: 'btn btn-icon', href: '#/profile', title: T('nav_profile') }, icon('person-circle'), h('span', { class: 'd-none d-sm-inline ms-2' }, App.me.name)),
-    iconBtn('box-arrow-right', T('logout'), async () => { await post('logout'); App.me = null; start(); }));
+    logoutBtn());
   const main = h('main', { class: 'main', id: 'main' });
   document.getElementById('app').replaceChildren(h('div', { class: 'frame' }, rail, h('div', {}, top, main)));
   nav.addEventListener('click', () => { const o = bootstrap.Offcanvas.getInstance(rail); if (o) o.hide(); });
@@ -56,6 +71,7 @@ async function route(keep) {
   if (!App.me) return;
   let [, name, sub] = (location.hash || '#/overview').split('/');
   if (App.me.must) name = 'profile';
+  if (isBox()) [name, sub] = ['mybox', name]; else if (name === 'mybox') name = 'overview';
   const entry = NAV.find((n) => n && n[0] === name);
   if (!Pages[name] || (entry && entry[2] && !isSuper())) name = 'overview';
   const my = ++visit;
@@ -105,7 +121,7 @@ function gateForm(title, fields, label, submit, extra) {
 }
 function loginView() {
   const name = input({ autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', autofocus: true, required: true }), pw = password({ autocomplete: 'current-password' });
-  gate(gateForm(T('login_title'), [field(T('login_name'), name), field(T('password'), pw)], T('login'), async () => {
+  gate(gateForm(T('login_title'), [field(T('login_who'), name), field(T('password'), pw)], T('login'), async () => {
     const r = await post('login', { name: name.value, password: pw.input.value });
     if (r.step === '2fa') codeView(r, r.methods[0]); else signedIn(r);
   }));
@@ -127,7 +143,7 @@ function signedIn(me) {
   if (me.lang && !stored('mxg-lang')) { LANG = me.lang; document.documentElement.lang = LANG; }
   if (me.theme && !stored('mxg-theme')) { store('mxg-theme', me.theme); window.mxgTheme(); }
   // The language of the page is also the language of login mails.
-  if (!me.lang || me.lang !== LANG) post('me', { lang: LANG }).catch(() => {});
+  if (!isBox() && (!me.lang || me.lang !== LANG)) post('me', { lang: LANG }).catch(() => {});
   start();
 }
 

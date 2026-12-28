@@ -134,6 +134,10 @@ func (h *Helper) handler(guiUID int) http.Handler {
 		"accounts.list":    op(h.accountsList),
 		"account.create":   op(h.accountCreate),
 		"account.password": op(h.accountPassword),
+		"account.verify":   op(h.accountVerify),
+		"account.print":    op(h.accountPrint),
+		"filter.get":       op(h.filterGet),
+		"filter.set":       op(h.filterSet),
 		"account.delete":   op(h.accountDelete),
 		"rules.get":        op(h.rulesGet),
 		"rules.set":        op(h.rulesSet),
@@ -625,6 +629,9 @@ func (h *Helper) accountDelete(ctx context.Context, r AccountReq) (any, error) {
 	if err := h.dropApps(func(p maddyconf.AppPassword) bool { return p.Address == a.Address }); err != nil {
 		return nil, err
 	}
+	if err := h.filterDrop(a.Address); err != nil {
+		return nil, err
+	}
 	if a.Storage && !r.KeepMail {
 		if _, err := h.maddy(ctx, "", "imap-acct", "remove", "--yes", a.Address); err != nil {
 			return nil, fail("maddy_failed", err)
@@ -697,7 +704,7 @@ func (h *Helper) saveRules(r maddyconf.Rules) error {
 	al, recv, send := r.Files(manual, in.Domains)
 	for _, f := range []struct {
 		name, data string
-	}{{"rules.json", string(b) + "\n"}, {"aliases", al}, {"recv_blocked", recv}, {"send_blocked", send}} {
+	}{{"rules.json", string(b) + "\n"}, {"aliases", al}, {"senders", r.SendersFile()}, {"recv_blocked", recv}, {"send_blocked", send}} {
 		if err := util.WriteFile(filepath.Join(h.c.RulesDir, f.name), []byte(f.data), 0o640, 0, h.gid); err != nil {
 			return fail("write_failed", err)
 		}
@@ -786,8 +793,8 @@ func (h *Helper) integrateShow(context.Context, none) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := Integration{Done: maddyconf.IsIntegrated(f), Apps: maddyconf.HasAppPasswords(f), Snippets: maddyconf.Snippets(h.c.RulesDir)}
-	if !res.Done || !res.Apps {
+	res := Integration{Missing: maddyconf.Missing(f), Snippets: maddyconf.Snippets(h.c.RulesDir)}
+	if len(res.Missing) > 0 {
 		if text, err := maddyconf.Integrate(f, h.c.RulesDir); err == nil && text != f.Src {
 			res.Possible, res.Diff = true, addedLines(f.Src, text)
 		}
@@ -795,8 +802,8 @@ func (h *Helper) integrateShow(context.Context, none) (any, error) {
 	return res, nil
 }
 
-// addedLines is a small diff: Integrate only inserts lines, plus one
-// replaced deliver_to.
+// addedLines is a small diff: Integrate only inserts lines, plus replaced
+// lines with deliver_to and prepare_email.
 func addedLines(old, new string) string {
 	a, b := strings.Split(old, "\n"), strings.Split(new, "\n")
 	var out []string
@@ -805,6 +812,10 @@ func addedLines(old, new string) string {
 		if i < len(a) && a[i] == b[j] {
 			i++
 			continue
+		}
+		if i < len(a) && strings.HasPrefix(strings.TrimSpace(a[i]), "prepare_email") && strings.HasPrefix(strings.TrimSpace(b[j]), "prepare_email") {
+			out = append(out, "- "+a[i])
+			i++
 		}
 		if i < len(a) && strings.HasPrefix(strings.TrimSpace(a[i]), "deliver_to") && !strings.Contains(strings.Join(b[j:min(j+25, len(b))], "\n"), "\n"+a[i]+"\n") {
 			out = append(out, "- "+a[i])
@@ -840,6 +851,9 @@ func (h *Helper) integrate(ctx context.Context) error {
 	if err := h.saveApps(apps); err != nil {
 		return err
 	}
+	if err := h.filterScript(); err != nil {
+		return err
+	}
 	text, err := maddyconf.Integrate(f, h.c.RulesDir)
 	if err != nil {
 		return fail("conf_layout", err)
@@ -850,11 +864,22 @@ func (h *Helper) integrate(ctx context.Context) error {
 	return h.writeConf(ctx, text)
 }
 
-// IntegrateCLI runs the integration from the installer.
+// IntegrateCLI runs the integration from the installer and names the parts
+// that have to be added by hand.
 func (h *Helper) IntegrateCLI(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.integrate(ctx)
+	if err := h.integrate(ctx); err != nil {
+		return err
+	}
+	f, err := h.conf()
+	if err != nil {
+		return err
+	}
+	if l := maddyconf.Missing(f); len(l) > 0 {
+		fmt.Println("missing:", strings.Join(l, ", "))
+	}
+	return nil
 }
 
 // --- TLS and own service ---

@@ -21,9 +21,22 @@ func (s *Server) routes(api func(string, access, handler)) {
 	api("POST login", open, s.login)
 	api("POST login/send", open, s.loginSend)
 	api("POST login/verify", open, s.loginVerify)
-	api("POST logout", self, s.logout)
+	api("POST logout", anyone, s.logout)
 
-	api("GET me", self, s.me)
+	api("GET me", anyone, s.me)
+	api("GET box", owner, s.box)
+	api("POST box/password", owner, s.boxPassword)
+	api("POST box/apps", owner, s.boxAppCreate)
+	api("POST box/apps/delete", owner, s.boxAppDelete)
+	api("POST box/forward", owner, s.boxForward)
+	api("GET box/filters", owner, s.boxFilters)
+	api("POST box/filters", owner, s.boxFiltersSave)
+	api("GET box/history", owner, s.boxHistory)
+	api("POST box/2fa/start", owner, s.boxTOTPStart)
+	api("POST box/2fa/confirm", owner, s.boxTOTPConfirm)
+	api("POST box/2fa/off", owner, s.boxTOTPOff)
+	api("POST box/2fa/recovery", owner, s.boxRecovery)
+
 	api("POST me", self, s.meUpdate)
 	api("POST me/password", self, s.mePassword)
 	api("POST me/totp/start", self, s.totpStart)
@@ -32,8 +45,8 @@ func (s *Server) routes(api func(string, access, handler)) {
 	api("POST me/email/confirm", self, s.emailConfirm)
 	api("POST me/2fa/off", self, s.meDisable2FA)
 	api("POST me/recovery", self, s.meRecovery)
-	api("GET me/sessions", self, s.meSessions)
-	api("POST me/sessions/drop", self, s.meSessionDrop)
+	api("GET me/sessions", anyone, s.meSessions)
+	api("POST me/sessions/drop", anyone, s.meSessionDrop)
 
 	api("GET overview", admin, s.overview)
 	api("POST service", admin, s.service)
@@ -41,6 +54,7 @@ func (s *Server) routes(api func(string, access, handler)) {
 	api("POST mailboxes", admin, s.mailboxCreate)
 	api("POST mailboxes/password", admin, s.mailboxPassword)
 	api("POST mailboxes/delete", admin, s.mailboxDelete)
+	api("POST mailboxes/2fa-off", admin, s.mailboxReset2FA)
 	api("POST mailboxes/apps", admin, s.appCreate)
 	api("POST mailboxes/apps/delete", admin, s.appDelete)
 	api("POST switch", admin, s.setSwitch)
@@ -134,6 +148,8 @@ type mailbox struct {
 	Send    bool                    `json:"send"`
 	Aliases []string                `json:"aliases"`
 	Apps    []maddyconf.AppPassword `json:"apps"`
+	Forward *ownForward             `json:"forward"`
+	TOTP    bool                    `json:"totp"`
 }
 
 func (s *Server) mailboxes(c *reqCtx) (any, error) {
@@ -153,17 +169,25 @@ func (s *Server) mailboxes(c *reqCtx) (any, error) {
 	if err := s.h.Call(c.ctx(), "app.list", nil, &apps); err != nil {
 		return nil, err
 	}
+	extra, err := s.boxes.All()
+	if err != nil {
+		return nil, err
+	}
 	s.remember(st.Conf.Domains, ac.List)
 	out := []mailbox{}
 	for _, a := range ac.List {
-		m := mailbox{Account: a, Recv: !slices.Contains(r.RecvBlocked, a.Address), Send: !slices.Contains(r.SendBlocked, a.Address), Aliases: []string{}, Apps: []maddyconf.AppPassword{}}
+		m := mailbox{Account: a, Recv: !slices.Contains(r.RecvBlocked, a.Address), Send: !slices.Contains(r.SendBlocked, a.Address), Aliases: []string{}, Apps: []maddyconf.AppPassword{},
+			TOTP: extra[a.Address].TOTP != ""}
+		if f := forwardOf(&r.Rules, a.Address); len(f.Targets) > 0 {
+			m.Forward = &f
+		}
 		for _, p := range apps {
 			if p.Address == a.Address {
 				m.Apps = append(m.Apps, p)
 			}
 		}
 		for _, x := range r.Aliases {
-			if x.Address != a.Address && slices.Contains(x.Targets, a.Address) {
+			if x.Address != a.Address && !x.Own && slices.Contains(x.Targets, a.Address) {
 				m.Aliases = append(m.Aliases, x.Address)
 			}
 		}
@@ -187,6 +211,10 @@ func (s *Server) mailboxCreate(c *reqCtx) (any, error) {
 		return nil, errCode(422, "alias_exists")
 	}
 	if err := s.h.Call(c.ctx(), "account.create", q, nil); err != nil {
+		return nil, err
+	}
+	// Only now, because this also forgets the second factor.
+	if err := s.boxes.Start(q.Address); err != nil {
 		return nil, err
 	}
 	s.domMu.Lock()
@@ -214,6 +242,10 @@ func (s *Server) appCreate(c *reqCtx) (any, error) {
 		return nil, err
 	}
 	q.ID, q.By = "", c.admin.Name
+	return s.createApp(c, q)
+}
+
+func (s *Server) createApp(c *reqCtx, q helper.AppReq) (any, error) {
 	var a helper.AppCreated
 	if err := s.h.Call(c.ctx(), "app.create", q, &a); err != nil {
 		return nil, err
@@ -227,6 +259,10 @@ func (s *Server) appDelete(c *reqCtx) (any, error) {
 	if err := c.bind(&q); err != nil {
 		return nil, err
 	}
+	return s.deleteApp(c, helper.AppReq{ID: q.ID})
+}
+
+func (s *Server) deleteApp(c *reqCtx, q helper.AppReq) (any, error) {
 	var a maddyconf.AppPassword
 	if err := s.h.Call(c.ctx(), "app.delete", q, &a); err != nil {
 		return nil, err
@@ -245,15 +281,22 @@ func (s *Server) mailboxDelete(c *reqCtx) (any, error) {
 		return nil, err
 	}
 	c.log("mailbox.delete", q.Address)
+	if err := s.boxes.Start(q.Address); err != nil {
+		return nil, err
+	}
 	// Switches and alias targets of the mailbox are useless now.
 	return done, s.editRules(c.ctx(), func(r *maddyconf.Rules) error {
+		r.Aliases = slices.DeleteFunc(r.Aliases, func(a maddyconf.Alias) bool { return a.Own && a.Address == q.Address })
 		is := func(x string) bool { return x == q.Address }
 		r.RecvBlocked = slices.DeleteFunc(r.RecvBlocked, is)
 		r.SendBlocked = slices.DeleteFunc(r.SendBlocked, is)
 		for i := range r.Aliases {
 			r.Aliases[i].Targets = slices.DeleteFunc(r.Aliases[i].Targets, is)
 		}
-		r.Aliases = slices.DeleteFunc(r.Aliases, func(a maddyconf.Alias) bool { return len(a.Targets) == 0 })
+		// An own forwarding that lost its target delivers to the mailbox again.
+		r.Aliases = slices.DeleteFunc(r.Aliases, func(a maddyconf.Alias) bool {
+			return len(a.Targets) == 0 || a.Own && slices.Equal(a.Targets, []string{a.Address})
+		})
 		return nil
 	})
 }
@@ -328,7 +371,7 @@ func (s *Server) aliases(c *reqCtx) (any, error) {
 	s.domMu.RUnlock()
 	slices.Sort(boxes)
 	return map[string]any{"aliases": r.Aliases, "manual": r.Manual, "manual_file": r.ManualFile,
-		"domains": st.Conf.Domains, "mailboxes": boxes, "integrated": st.Conf.Integrated}, nil
+		"domains": st.Conf.Domains, "mailboxes": boxes, "integrated": st.Conf.Integrated, "senders": st.Conf.Senders}, nil
 }
 
 func (s *Server) aliasSave(c *reqCtx) (any, error) {
@@ -366,7 +409,19 @@ func (s *Server) aliasSave(c *reqCtx) (any, error) {
 		return nil, errCode(422, "alias_self")
 	}
 	err := s.editRules(c.ctx(), func(r *maddyconf.Rules) error {
-		r.Aliases = slices.DeleteFunc(r.Aliases, func(a maddyconf.Alias) bool { return q.Old != "" && a.Address == q.Old })
+		q.Own, q.Since = false, time.Now().UTC().Truncate(time.Second)
+		r.Aliases = slices.DeleteFunc(r.Aliases, func(a maddyconf.Alias) bool {
+			if q.Old == "" || a.Address != q.Old {
+				return false
+			}
+			if a.Address == q.Address {
+				q.Own = a.Own
+				if slices.Equal(a.Targets, q.Targets) && a.Enabled {
+					q.Since = a.Since
+				}
+			}
+			return true
+		})
 		if slices.ContainsFunc(r.Aliases, func(a maddyconf.Alias) bool { return a.Address == q.Address }) {
 			return errCode(422, "exists")
 		}
@@ -854,6 +909,8 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		IdleMinutes    *int      `json:"idle_minutes"`
 		MaxHours       *int      `json:"max_hours"`
 		Require2FA     *bool     `json:"require_2fa"`
+		MailboxLogin   *bool     `json:"mailbox_login"`
+		ForwardOut     *bool     `json:"forward_external"`
 		HistoryDays    *int      `json:"history_days"`
 		Resolvers      *[]string
 		PublicIPs      *[]string `json:"public_ips"`
@@ -877,6 +934,8 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		put(&x.IdleMinutes, q.IdleMinutes)
 		put(&x.MaxHours, q.MaxHours)
 		put(&x.Require2FA, q.Require2FA)
+		put(&x.MailboxLogin, q.MailboxLogin)
+		put(&x.ForwardOut, q.ForwardOut)
 		put(&x.HistoryDays, q.HistoryDays)
 		put(&x.Resolvers, q.Resolvers)
 		put(&x.PublicIPs, q.PublicIPs)
@@ -906,6 +965,11 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		return nil, errCode(422, "smtp_needed")
 	}
 	c.log("settings", "")
+	if old.ForwardOut && !now.ForwardOut {
+		if err := s.stopForeign(c.ctx()); err != nil {
+			return nil, err
+		}
+	}
 	restart := old.Listen != now.Listen || old.Port != now.Port || (old.TLS == "off") != (now.TLS == "off")
 	if old.TLS != now.TLS || old.CertFile != now.CertFile || old.KeyFile != now.KeyFile {
 		s.certs.mu.Lock()

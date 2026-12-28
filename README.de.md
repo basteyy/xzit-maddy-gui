@@ -80,10 +80,38 @@ sudo /opt/maddy-xzitgui/bin/get-certificate mail.example.org du@example.org
 ### Passwörter und App-Passwörter
 
 - Ein geändertes Postfach-Passwort gilt sofort. maddy liest es bei jeder Anmeldung neu, ein Neustart ist nicht nötig.
-- Zusätzlich kann jedes Postfach bis zu 10 App-Passwörter haben, zum Beispiel eines pro Gerät. Du legst sie unter **Postfächer** über das Handy-Symbol an. Geht ein Gerät verloren, löschst du nur dessen Passwort.
+- Zusätzlich kann jedes Postfach bis zu 10 App-Passwörter haben, zum Beispiel eines pro Gerät. Du legst sie unter **Postfächer** an: Klick auf **App-Passwörter** unter der Adresse oder auf das Handy-Symbol. Geht ein Gerät verloren, löschst du nur dessen Passwort.
 - Ein App-Passwort gilt für Empfang und Versand (IMAP und SMTP) genau eines Postfachs. Gib es mit den Bindestrichen ein.
 - Neue und gelöschte App-Passwörter wirken innerhalb von 30 Sekunden. Eine schon offene Verbindung endet erst, wenn das Gerät sie trennt oder maddy neu startet.
 - Änderst du das Postfach-Passwort, bleiben die App-Passwörter gültig. Löschst du das Postfach, verschwinden sie mit.
+
+### Eigener Bereich für Postfachbesitzer
+
+Wer ein Postfach hat, meldet sich auf derselben Seite mit seiner E-Mail-Adresse und dem Postfach-Passwort an. Er sieht nur das eigene Postfach. Mit einem App-Passwort kommt man nicht hinein, damit ein verlorenes Gerät nicht das ganze Postfach übernehmen kann.
+
+| Reiter | Was dort geht |
+|---|---|
+| Postfach | belegter Speicher, Angaben für das Mailprogramm, Wegwerfadressen, erlaubte Absenderadressen |
+| Sicherheit | App-Passwörter, Postfach-Passwort, zweiter Faktor, andere Sitzungen beenden |
+| Weiterleitung | Mails an bis zu fünf Adressen schicken, mit oder ohne Kopie im Postfach |
+| Filter | Absender blockieren, Mails in Ordner sortieren |
+| Verlauf | sehen, ob eine Mail zugestellt, abgewiesen oder als Spam erkannt wurde |
+
+Ein geändertes Passwort oder ein gelöschtes Postfach beendet alle anderen Sitzungen sofort. Ein Superadmin kann den eigenen Bereich unter **Einstellungen, Zugang** mit **Postfächer dürfen sich hier anmelden** ausschalten. Weiterleitungen und Filter, die schon eingerichtet sind, laufen dann weiter.
+
+**Wegwerfadressen.** `anna+shop@example.org` landet ohne Einrichtung im Postfach `anna@example.org`, das Wort hinter dem Plus ist frei wählbar. Gibt ein Shop die Adresse weiter, erkennst du das am Empfänger. Mit einer Sortierregel „Empfänger enthält anna+shop“ geht dann nur diese Adresse in den Spam-Ordner. Manche Webseiten lehnen das Plus ab, und die richtige Adresse bleibt lesbar. Wer sie ganz verbergen will, braucht einen Alias, den ein Admin anlegt und später wieder löscht. Die Funktion hängt an der Zeile `optional_step regexp "(.+)\+(.+)@(.+)" "$1@$3"`, die in der mitgelieferten `maddy.conf` steht. Fehlt sie, zeigt die Oberfläche den Abschnitt nicht an.
+
+**Weiterleitung.** Zum Speichern ist das Postfach-Passwort nötig. Admins sehen jede Weiterleitung unter **Postfächer** und **Aliase**. Unter **Einstellungen, Zugang** lässt sich das Weiterleiten an fremde Adressen verbieten, bestehende Weiterleitungen nach außen enden dann sofort.
+
+- Lass die Kopie im Postfach eingeschaltet. Lehnt das Ziel eine Mail ab, ist sie sonst verloren, denn maddy schickt keine Fehlermeldung an fremde Absender. Mit Kopie steht die gescheiterte Weiterleitung im Verlauf.
+- Mails, die maddy als Spam erkennt, gehen nie an fremde Server.
+- Hat ein Admin für die Adresse schon einen gleichnamigen Alias angelegt, kann der Besitzer ihn nur ansehen.
+
+**Filter.** Sie gelten ab der nächsten Mail. Blockierte Absender landen im Spam-Ordner. Danach entscheidet die erste passende Sortierregel. Gesucht wird in Absender, Betreff oder Empfänger, beim Empfänger zählen die Felder An und Cc. Fehlende Ordner legt die Oberfläche an. Zeigt ein Mailprogramm einen neuen Ordner nicht, muss er dort abonniert werden. Löscht jemand den Ordner später, bleiben die Mails im Posteingang. Was maddy selbst als Spam erkennt, geht immer in den Spam-Ordner. Filter wirken nur auf das Postfach, die Weiterleitung passiert vorher.
+
+**Zweiter Faktor.** Er schützt nur diese Weboberfläche. Mailprogramme können keinen Code abfragen, dort reicht weiter das Postfach-Passwort oder ein App-Passwort. Sind Handy und Wiederherstellungscodes verloren, schaltet ein Admin den zweiten Faktor unter **Postfächer** aus.
+
+**Verlauf.** Er zeigt nur Mails von und an die eigenen Adressen, ohne IP-Adressen und ohne andere Empfänger. Bekommt jemand eine Adresse, die vorher einem anderen gehörte, sieht er dessen alte Einträge nicht.
 
 ### Empfang und Versand schalten
 
@@ -101,7 +129,7 @@ Es gibt die Schalter für den ganzen Server, pro Domain und pro Postfach.
 
 ### Aliase und Weiterleitungen
 
-Ein Alias geht an beliebig viele Ziele, auch auf fremden Servern. Soll ein Postfach eine Kopie behalten, trage seine eigene Adresse mit als Ziel ein. Einträge aus `/etc/maddy/aliases` gelten weiter und werden nur angezeigt.
+Ein Alias geht an beliebig viele Ziele, auch auf fremden Servern. Soll ein Postfach eine Kopie behalten, trage seine eigene Adresse mit als Ziel ein. Postfächer, an die ein Alias geht, dürfen mit dieser Adresse auch senden, zum Beispiel als `info@example.org`. Dafür legt man sie im Mailprogramm als weitere Identität an. Willst du das nicht, schalte im Alias **Ziele dürfen mit dieser Adresse senden** aus. Einträge aus `/etc/maddy/aliases` gelten weiter und werden nur angezeigt.
 
 Weiterleitungen nach außen behalten den ursprünglichen Absender. Manche Anbieter stufen sie deshalb als Spam ein.
 
@@ -144,7 +172,7 @@ Backups enthalten Passwort-Hashes und private Schlüssel.
 | Postfächer, Aliase, Domains, Schalter, Statistik, DNS, Warteschlange, Protokoll, maddy neu starten | ja | ja |
 | Adminkonten, Firewall, Backups, Einstellungen, Änderungsprotokoll | nein | ja |
 
-Jeder Admin kann eine Authenticator-App, Codes per E-Mail oder beides einrichten. Für Codes per E-Mail muss ein Superadmin vorher unter **Einstellungen, Anmeldecodes** den Versand einrichten, am einfachsten mit **Automatisch einrichten**. Nimm für die Codes eine Adresse, die nicht auf diesem Server liegt.
+Jeder Admin kann eine Authenticator-App, Codes per E-Mail oder beides einrichten. Für Codes per E-Mail muss ein Superadmin vorher unter **Einstellungen, Anmeldecodes** den Versand einrichten, am einfachsten mit **Automatisch einrichten**. Nimm für die Codes eine Adresse, die nicht auf diesem Server liegt. Postfachbesitzer richten ihren zweiten Faktor im eigenen Bereich ein, dort nur mit Authenticator-App.
 
 ## Betrieb hinter nginx oder Caddy
 
@@ -184,9 +212,9 @@ sudo maddy-xzitgui restore DATEI [--with-gui]
 
 ## Update und Deinstallation
 
-**Update:** neue ZIP-Datei entpacken und `sudo ./install.sh` ausführen. Konten, Einstellungen und Statistik bleiben erhalten, und das Skript stellt keine Fragen zur Oberfläche. Am Ende nennt es die vorhandenen Adminkonten. Deinstalliere vorher nichts.
+**Update:** neue ZIP-Datei entpacken und `sudo ./install.sh` ausführen. Konten, Einstellungen und Statistik bleiben erhalten, und das Skript stellt keine Fragen zur Oberfläche. Am Ende nennt es die vorhandenen Adminkonten. Fehlen für neue Funktionen Zeilen in `maddy.conf`, fügt es sie ein und startet maddy kurz neu. Deinstalliere vorher nichts.
 
-**Deinstallation:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, mit `--purge` auch Konten und Einstellungen. maddy, Postfächer, Aliase und Backups bleiben. Die Zeilen in `maddy.conf` stören nicht. Willst du sie entfernen, kopiere die passende Fassung aus `/etc/maddy/xzitgui/conf-history/` zurück und starte maddy neu.
+**Deinstallation:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, mit `--purge` auch Konten und Einstellungen. maddy, Postfächer, Aliase und Backups bleiben. Die Zeilen in `maddy.conf` stören nicht: Aliase und Weiterleitungen wirken weiter, Filter nicht mehr, dann landet alles im Posteingang. Willst du sie entfernen, kopiere die passende Fassung aus `/etc/maddy/xzitgui/conf-history/` zurück und starte maddy neu.
 
 ## Wenn etwas nicht klappt
 
@@ -197,6 +225,7 @@ sudo maddy-xzitgui restore DATEI [--with-gui]
 | „maddy hat die neue Konfiguration abgelehnt“ | Die Meldung nennt den Grund, oft ein fehlendes Zertifikat. Prüfe mit `sudo -u maddy maddy verify-config` |
 | „maddy.conf weicht vom üblichen Aufbau ab“ | Unter **Einstellungen, Mailserver** stehen die Abschnitte zum Einfügen von Hand |
 | „maddy läuft noch mit der alten Fassung“ | `maddy.conf` wurde nach dem Start geändert. Drücke in der Übersicht auf **Neu starten**. `systemctl reload maddy` genügt nicht: maddy bis 0.9.8 beachtet nur den ersten Reload nach einem Start |
+| Eine Funktion aus diesem Handbuch fehlt | Links unten steht unter der Versionsnummer der **Stand** der Oberfläche, auf der Kommandozeile zeigt ihn `maddy-xzitgui version`. Ist er älter als dein ZIP, wurde das Update nicht eingespielt |
 | Statistik bleibt leer | maddy muss nach stderr oder syslog protokollieren. Das ist der Standard. Prüfe eine Zeile `log` in `maddy.conf` |
 | Mails kommen nicht hinaus | **Warteschlange** zeigt den Grund. Bei Zeitüberschreitungen sperrt der Anbieter meist Port 25 |
 | Mailprogramme bekommen auf Port 465 keine Antwort, oder im Protokoll steht `DATA error … i/o timeout` | Siehe [Große Pakete kommen nicht an](#große-pakete-kommen-nicht-an) |
@@ -254,16 +283,19 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (Benutzer maddygui, keine Root-R
 | `/opt/maddy-xzitgui/` | Programm und Webdateien |
 | `/etc/maddy-xzitgui/web/config.json` | Einstellungen der Oberfläche |
 | `/etc/maddy-xzitgui/helper.json` | Pfade für den Hilfsdienst, nur für root |
-| `/var/lib/maddy-xzitgui/` | Adminkonten, Statistik, Änderungsprotokoll |
-| `/etc/maddy/xzitgui/` | Aliase, Schalter, App-Passwörter, frühere Fassungen von `maddy.conf` |
+| `/var/lib/maddy-xzitgui/` | Adminkonten, zweite Faktoren der Postfächer, Statistik, Änderungsprotokoll |
+| `/etc/maddy/xzitgui/` | Aliase, Schalter, App-Passwörter, Filter, frühere Fassungen von `maddy.conf` |
 | `/var/backups/maddy-xzitgui/` | Backups |
 
 **Selbst bauen:** Mit Go ab 1.24 erzeugt `./build.sh` beide Programmdateien neu. Weitere Pakete sind nicht nötig.
 
 ## Bekannte Grenzen
 
-- Installation, Einbindung in `maddy.conf` und Start liefen auf einem echten Ubuntu-Server mit maddy 0.9.8. Die Anmeldung mit App-Passwörtern wurde mit dem Originalcode von maddy 0.9.8 geprüft. Die übrigen Funktionen wurden bisher nur in einem Prüfstand mit dem Konfigurationsparser, dem Datenbankschema und dem Protokollformat von maddy 0.9.8 getestet. Mache vor größeren Änderungen ein Backup.
+- Installation, Einbindung in `maddy.conf` und Start liefen auf einem echten Ubuntu-Server mit maddy 0.9.8. Die Anmeldung mit App-Passwörtern, die Filter und die Prüfung der Absenderadresse wurden mit dem Originalcode von maddy 0.9.8 geprüft. Die übrigen Funktionen wurden bisher nur in einem Prüfstand mit dem Konfigurationsparser, dem Datenbankschema und dem Protokollformat von maddy 0.9.8 getestet. Mache vor größeren Änderungen ein Backup.
 - App-Passwörter setzen voraus, dass die Postfach-Passwörter in `auth.pass_table` liegen, wie es bei maddy üblich ist. Mit PAM oder LDAP gibt es sie nicht.
+- Postfachbesitzer können sich nur anmelden, wenn maddy die Passwörter in SQLite und mit bcrypt speichert. Beides ist bei maddy üblich. **Zweiten Faktor für alle Admins vorschreiben** gilt für sie nicht.
+- Eine Abwesenheitsnotiz gibt es nicht, weil maddy keine automatischen Antworten verschicken kann.
+- Kurze Einträge ohne Domain in `/etc/maddy/aliases` (`verkauf: anna`) gelten nur für den Empfang. Eine Weiterleitung, die Anna selbst einrichtet, wirkt auf sie nicht. Lege den Alias dafür in der Oberfläche an.
 - Neue und gelöschte Domains, neue DKIM-Schlüssel, die Einbindung in `maddy.conf` und „Erneut versuchen“ in der Warteschlange starten maddy neu. Offene Verbindungen brechen dabei ab, Mailprogramme verbinden sich von selbst wieder.
 - Backups und Postfachgrößen funktionieren nur mit SQLite, nicht mit PostgreSQL.
 - Domains mit Umlauten gibst du in der Form `xn--…` ein.

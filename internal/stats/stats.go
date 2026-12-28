@@ -62,6 +62,7 @@ type Event struct {
 	To     []string  `json:"to,omitempty"`
 	IP     string    `json:"ip,omitempty"`
 	Reason string    `json:"why,omitempty"`
+	User   string    `json:"user,omitempty"` // signed-in mailbox, outgoing mail only
 }
 
 type pending struct {
@@ -70,6 +71,7 @@ type pending struct {
 	user  string
 	ip    string
 	subm  bool
+	spam  bool
 	rcpts []string
 }
 
@@ -408,7 +410,7 @@ func (c *Collector) handle(t time.Time, msg string) {
 				c.cur.Days[t.Format(dayFmt)]["*"].Recv--
 			}
 		}
-		c.event(Event{Time: t, ID: f.MsgID, Kind: kind, From: p.from, To: p.rcpts, IP: p.ip})
+		c.event(Event{Time: t, ID: f.MsgID, Kind: kind, From: p.from, To: p.rcpts, IP: p.ip, User: p.user})
 	case "aborted":
 		delete(c.open, f.MsgID)
 	case "RCPT error", "MAIL FROM error", "MAIL FROM error (deferred)", "DATA error":
@@ -432,8 +434,14 @@ func (c *Collector) handle(t time.Time, msg string) {
 		if from == "" {
 			from = util.NormAddr(f.Sender)
 		}
-		c.event(Event{Time: t, ID: f.MsgID, Kind: "rejected", From: from, To: to, IP: p.ip, Reason: why})
+		c.event(Event{Time: t, ID: f.MsgID, Kind: "rejected", From: from, To: to, IP: p.ip, Reason: why, User: p.user})
 	case "quarantined":
+		if p != nil {
+			if p.spam {
+				return // a second check found the same
+			}
+			p.spam = true
+		}
 		c.count(t, "", func(x *Counter) { x.Spam++ })
 		c.event(Event{Time: t, ID: f.MsgID, Kind: "spam", Reason: why})
 	case "delivered":
@@ -578,68 +586,220 @@ func (c *Collector) Report(n int, scope string) Report {
 type Mail struct {
 	Event
 	State string `json:"state"`
+	// Each lists the recipients of outgoing mail if their states differ, and
+	// the foreign targets incoming mail was forwarded to.
+	Each []Rcpt `json:"each,omitempty"`
 }
 
-// History returns the newest messages that match the filter.
-func (c *Collector) History(q, kind string, limit int) []Mail {
+// Rcpt is the state of one recipient.
+type Rcpt struct {
+	To     string `json:"to"`
+	State  string `json:"state"`
+	Reason string `json:"why,omitempty"`
+}
+
+// later collects what happened to a mail after it was accepted.
+type later struct {
+	spam  bool
+	why   string // reason for spam
+	rcpts map[string]Rcpt
+}
+
+func (l *later) add(e Event) {
+	if e.Kind == "spam" {
+		l.spam, l.why = true, e.Reason
+		return
+	}
+	for _, to := range e.To {
+		// Newest first: the first state counts. maddy names the reason of a
+		// final failure in the message before it.
+		old, ok := l.rcpts[to]
+		if !ok {
+			l.rcpts[to] = Rcpt{to, e.Kind, e.Reason}
+		} else if old.State == "bounced" && old.Reason == "" && e.Reason != "" {
+			old.Reason = e.Reason
+			l.rcpts[to] = old
+		}
+	}
+}
+
+// walk calls f for every message, newest first, until it returns false.
+func (c *Collector) walk(f func(Event, *later) bool) {
 	c.Flush()
-	q = strings.ToLower(strings.TrimSpace(q))
 	files, _ := filepath.Glob(filepath.Join(c.Dir, "history-*.jsonl"))
 	slices.Sort(files)
 	slices.Reverse(files)
-	out := []Mail{}
-	later := map[string][2]string{} // state found in newer files
-	for _, f := range files {
-		b, err := os.ReadFile(f)
+	after := map[string]*later{}
+	for _, name := range files {
+		b, err := os.ReadFile(name)
 		if err != nil {
 			continue
 		}
+		// The states of a whole day come first, because maddy reports spam
+		// before it reports the mail itself.
+		mails := []Event{}
 		ls := strings.Split(string(b), "\n")
 		for i := len(ls) - 1; i >= 0; i-- {
-			if ls[i] == "" {
-				continue
-			}
 			var e Event
-			if json.Unmarshal([]byte(ls[i]), &e) != nil {
+			if ls[i] == "" || json.Unmarshal([]byte(ls[i]), &e) != nil {
 				continue
 			}
 			switch e.Kind {
 			case "delivered", "bounced", "deferred", "spam":
-				old, ok := later[e.ID]
-				if !ok {
-					later[e.ID] = [2]string{e.Kind, e.Reason}
-				} else if e.Reason != "" && old[1] == "" && old[0] == "bounced" {
-					later[e.ID] = [2]string{old[0], e.Reason}
+				if after[e.ID] == nil {
+					after[e.ID] = &later{rcpts: map[string]Rcpt{}}
 				}
+				after[e.ID].add(e)
 				continue
-			}
-			if e.Kind == "rejected" && interrupted(e.Reason) {
-				e.Kind = "aborted"
-			}
-			m := Mail{Event: e, State: e.Kind}
-			if s, ok := later[e.ID]; ok && e.ID != "" && e.Kind != "rejected" && e.Kind != "aborted" {
-				m.State = s[0]
-				if s[0] != "delivered" {
-					m.Reason = s[1]
+			case "rejected":
+				if interrupted(e.Reason) {
+					e.Kind = "aborted"
 				}
-			} else if e.Kind == "in" {
-				m.State = "received"
-			} else if e.Kind == "out" {
-				m.State = "sent"
 			}
-			if kind != "" && kind != m.Kind && kind != m.State {
-				continue
+			mails = append(mails, e)
+		}
+		for _, e := range mails {
+			l := after[e.ID]
+			if l == nil || e.ID == "" || e.Kind == "rejected" || e.Kind == "aborted" {
+				l = &later{}
 			}
-			if q != "" && !strings.Contains(m.From+" "+strings.Join(m.To, " ")+" "+m.ID+" "+m.IP, q) {
-				continue
-			}
-			out = append(out, m)
-			if len(out) >= limit {
-				return out
+			if !f(e, l) {
+				return
 			}
 		}
 	}
+}
+
+// states from bad to good; the worst one stands for the whole mail.
+var states = []string{"bounced", "deferred", "sent", "received", "delivered"}
+
+// settle fills in the state. to are the addresses the mail went to, base is
+// the state of those nothing more is known about.
+func (m *Mail) settle(l *later, to []string, base string) {
+	if l.spam {
+		m.State, m.Reason = "spam", l.why
+		return
+	}
+	m.State = base
+	each, best := []Rcpt{}, len(states)
+	for _, a := range to {
+		x, ok := l.rcpts[a]
+		if !ok {
+			x = Rcpt{To: a, State: base}
+		}
+		if x.State == "delivered" {
+			x.Reason = "" // of an attempt before
+		}
+		each = append(each, x)
+		if i := slices.Index(states, x.State); i >= 0 && i < best {
+			best, m.State, m.Reason = i, x.State, x.Reason
+		}
+	}
+	if slices.ContainsFunc(each, func(x Rcpt) bool { return x.State != m.State }) {
+		m.Each = each
+	}
+}
+
+// History returns the newest messages that match the filter.
+func (c *Collector) History(q, kind string, limit int) []Mail {
+	q = strings.ToLower(strings.TrimSpace(q))
+	out := []Mail{}
+	c.walk(func(e Event, l *later) bool {
+		m := Mail{Event: e, State: e.Kind}
+		switch e.Kind {
+		case "in":
+			m.settle(l, nil, "received")
+			for _, x := range l.rcpts {
+				if x.State == "delivered" {
+					x.Reason = ""
+				}
+				m.Each = append(m.Each, x)
+			}
+			slices.SortFunc(m.Each, func(a, b Rcpt) int { return strings.Compare(a.To, b.To) })
+		case "out":
+			m.settle(l, e.To, "sent")
+		}
+		if kind != "" && kind != m.Kind && kind != m.State && !slices.ContainsFunc(m.Each, func(x Rcpt) bool { return x.State == kind }) {
+			return true
+		}
+		if q == "" || strings.Contains(m.From+" "+strings.Join(m.To, " ")+" "+m.ID+" "+m.IP, q) {
+			out = append(out, m)
+		}
+		return len(out) < limit
+	})
 	return out
+}
+
+// OwnMail is a message as its sender or recipient may see it: without other
+// recipients of incoming mail, IP addresses and internal errors.
+type OwnMail struct {
+	Time   time.Time `json:"t"`
+	Out    bool      `json:"out"`
+	From   string    `json:"from"`
+	To     []string  `json:"to"`
+	State  string    `json:"state"`
+	Reason string    `json:"why,omitempty"`
+	Each   []Rcpt    `json:"each,omitempty"`
+	Failed []Rcpt    `json:"failed,omitempty"` // own forwarding that did not work
+}
+
+// Own returns the newest messages of one mailbox since from. mine tells
+// whether a mail to addr at that time belongs to it, forward are the targets of
+// its own forwarding.
+func (c *Collector) Own(box string, mine func(addr string, at time.Time) bool, forward []string, from time.Time, limit int) []OwnMail {
+	out := []OwnMail{}
+	c.walk(func(e Event, l *later) bool {
+		if e.Time.Before(from) {
+			return false
+		}
+		o := OwnMail{Time: e.Time, From: e.From, State: e.Kind, Reason: e.Reason}
+		if e.User == box || (e.User == "" && e.Kind == "out" && e.From == box) {
+			o.Out, o.To = true, e.To
+			if e.Kind == "out" {
+				m := Mail{}
+				m.settle(l, e.To, "sent")
+				o.State, o.Reason, o.Each = m.State, m.Reason, m.Each
+			}
+		} else if e.User == "" && e.Kind != "out" {
+			for _, a := range e.To {
+				if mine(a, e.Time) {
+					o.To = append(o.To, a)
+				}
+			}
+			if len(o.To) == 0 {
+				return true
+			}
+			if e.Kind == "in" {
+				o.State = "received"
+				if l.spam {
+					o.State, o.Reason = "spam", l.why
+				}
+				for _, a := range forward {
+					if x, ok := l.rcpts[a]; ok && x.State != "delivered" {
+						o.Failed = append(o.Failed, Rcpt{a, x.State, public(x.Reason)})
+					}
+				}
+			}
+		} else {
+			return true
+		}
+		o.Reason = public(o.Reason)
+		for i := range o.Each {
+			o.Each[i].Reason = public(o.Each[i].Reason)
+		}
+		out = append(out, o)
+		return len(out) < limit
+	})
+	return out
+}
+
+// public keeps SMTP answers, which the other side saw as well, and drops
+// internal errors.
+func public(why string) string {
+	if len(why) > 4 && why[3] == ' ' && strings.Trim(why[:3], "0123456789") == "" {
+		return why
+	}
+	return ""
 }
 
 // Online reports whether the journal can be read.

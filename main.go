@@ -24,6 +24,7 @@ import (
 
 	"xzit.de/maddy-xzitgui/internal/auth"
 	"xzit.de/maddy-xzitgui/internal/helper"
+	"xzit.de/maddy-xzitgui/internal/maddyconf"
 	"xzit.de/maddy-xzitgui/internal/util"
 	"xzit.de/maddy-xzitgui/internal/web"
 )
@@ -56,6 +57,14 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Print(usage)
 		os.Exit(2)
+	}
+	// Started by maddy for every mail, so this comes first and stays simple.
+	if os.Args[1] == "filter" {
+		if err := maddyconf.RunFilter(maddyconf.Dir, os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "maddy-xzitgui:", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(os.Args[1], os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
@@ -151,7 +160,7 @@ func run(cmd string, args []string) error {
 		}
 		return adminCmd(auth.Open(s.Get().DataDir), pos, *role, *email)
 	case "version", "--version", "-v":
-		fmt.Println(util.Version)
+		fmt.Println(strings.TrimSpace(util.Version + " " + util.Build))
 		return nil
 	case "help", "--help", "-h":
 		fmt.Print(usage)

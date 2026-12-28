@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"xzit.de/maddy-xzitgui/internal/util"
 )
@@ -14,6 +15,14 @@ type Alias struct {
 	Targets []string `json:"targets"`
 	Enabled bool     `json:"enabled"`
 	Note    string   `json:"note,omitempty"`
+	// Own marks the forwarding a mailbox set up for itself. Its targets
+	// never get the right to send with the address.
+	Own bool `json:"own,omitempty"`
+	// NoSendAs keeps the targets from sending with the address.
+	NoSendAs bool `json:"no_send_as,omitempty"`
+	// Since is when the targets last changed. A mailbox must not see the
+	// history of an address from before it got its mail.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // Rules is the state behind the switches and the alias list. Blocked entries
@@ -116,6 +125,56 @@ func expandManual(manual map[string][]string, domains []string) map[string][]str
 	return out
 }
 
+// active returns the targets of all addresses. manual is already expanded.
+func (r *Rules) active(manual map[string][]string) map[string][]string {
+	m := map[string][]string{}
+	for k, v := range manual {
+		m[k] = v
+	}
+	for _, a := range r.Aliases {
+		if a.Enabled {
+			m[a.Address] = a.Targets
+		}
+	}
+	return m
+}
+
+// resolve follows aliases that point to other aliases, because maddy resolves
+// an alias only once.
+func resolve(active map[string][]string, addr string, path []string) []string {
+	ts, ok := active[addr]
+	if !ok || slices.Contains(path, addr) {
+		return []string{addr}
+	}
+	var out []string
+	for _, t := range ts {
+		for _, x := range resolve(active, t, append(path, addr)) {
+			if !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
+
+// Arriving returns the other addresses whose mail reaches box, and since when.
+func (r *Rules) Arriving(manual map[string][]string, domains []string, box string) map[string]time.Time {
+	out := map[string]time.Time{}
+	// The own forwarding of box changes nothing about what is sent to box.
+	x := Rules{Aliases: slices.DeleteFunc(slices.Clone(r.Aliases), func(a Alias) bool { return a.Address == box })}
+	active := x.active(expandManual(manual, domains))
+	since := map[string]time.Time{}
+	for _, a := range x.Aliases {
+		since[a.Address] = a.Since
+	}
+	for addr := range active {
+		if slices.Contains(resolve(active, addr, nil), box) {
+			out[addr] = since[addr]
+		}
+	}
+	return out
+}
+
 // Files renders the three table files. manual contains the entries of the
 // administrator's own alias file; they are only needed to extend blocks and
 // to follow aliases that point there.
@@ -142,33 +201,8 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 		return set[addr] || set[d]
 	}
 
-	active := map[string][]string{}
-	for k, v := range manual {
-		active[k] = v
-	}
-	for _, a := range r.Aliases {
-		if a.Enabled {
-			active[a.Address] = a.Targets
-		}
-	}
-	// maddy resolves an alias only once, so aliases that point to other
-	// aliases are flattened here.
-	var resolve func(addr string, path []string) []string
-	resolve = func(addr string, path []string) []string {
-		ts, ok := active[addr]
-		if !ok || slices.Contains(path, addr) {
-			return []string{addr}
-		}
-		var out []string
-		for _, t := range ts {
-			for _, x := range resolve(t, append(path, addr)) {
-				if !slices.Contains(out, x) {
-					out = append(out, x)
-				}
-			}
-		}
-		return out
-	}
+	active := r.active(manual)
+	resolve := func(addr string) []string { return resolve(active, addr, nil) }
 
 	recvOut, sendOut := slices.Clone(r.RecvBlocked), slices.Clone(r.SendBlocked)
 	var al strings.Builder
@@ -185,6 +219,11 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 				sendOut = append(sendOut, addr)
 			}
 		}
+		for _, o := range r.owners(addr, nil) {
+			if blocked(sendSet, o) && !slices.Contains(sendOut, addr) {
+				sendOut = append(sendOut, addr)
+			}
+		}
 		// Nobody left to receive the mail: refuse it instead of losing it.
 		if len(left) == 0 && len(targets) > 0 && !slices.Contains(recvOut, addr) {
 			recvOut = append(recvOut, addr)
@@ -195,7 +234,7 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 		if !a.Enabled {
 			continue
 		}
-		full := resolve(a.Address, nil)
+		full := resolve(a.Address)
 		left := extend(a.Address, full)
 		if len(left) == 0 {
 			left = full
@@ -209,7 +248,7 @@ func (r *Rules) Files(manual map[string][]string, domains []string) (aliases, re
 		if !short[addr] {
 			// maddy looks up the result in our file as well. With short
 			// entries it does not, because the domain is missing.
-			ts = resolve(addr, nil)
+			ts = resolve(addr)
 		}
 		extend(addr, ts)
 	}

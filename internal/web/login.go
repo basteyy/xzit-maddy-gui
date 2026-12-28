@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"xzit.de/maddy-xzitgui/internal/auth"
@@ -20,8 +21,9 @@ const (
 	codeTries  = 5
 )
 
-// dummyHash keeps the answer time equal for unknown accounts.
-var dummyHash = auth.HashPassword(util.RandomPassword(20))
+// dummyHash keeps the answer time equal for unknown accounts. It is not
+// computed at the start, because maddy starts this program for every mail.
+var dummyHash = sync.OnceValue(func() string { return auth.HashPassword(util.RandomPassword(20)) })
 
 func (s *Server) login(c *reqCtx) (any, error) {
 	var q struct{ Name, Password, Lang string }
@@ -38,9 +40,12 @@ func (s *Server) login(c *reqCtx) (any, error) {
 	a, err := s.admins.Get(q.Name)
 	hash := a.Password
 	if err != nil || q.Name == "" || a.Name != q.Name {
-		hash, err = dummyHash, auth.ErrNotFound
+		hash, err = dummyHash(), auth.ErrNotFound
 	}
 	if !auth.CheckPassword(hash, q.Password) || err != nil || a.Disabled {
+		if res, ok, err := s.boxLogin(c, q.Name, q.Password); ok || err != nil {
+			return res, err
+		}
 		s.limit.fail(c.ip, q.Name)
 		log.Printf("web: failed login user=%q ip=%s", q.Name, c.ip)
 		s.audit(q.Name, c.ip, "login.failed", "")
@@ -80,17 +85,23 @@ func (s *Server) startSession(c *reqCtx, a auth.Admin, method string) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	tok, se := s.sess.create(a.ID, c.ip, c.r.UserAgent())
-	cfg := s.set.Get()
-	http.SetCookie(c.w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: cfg.TLS != "off" || c.r.Header.Get("X-Forwarded-Proto") == "https", MaxAge: cfg.MaxHours * 3600})
+	se := s.openSession(c, session{Admin: a.ID})
 	s.audit(a.Name, c.ip, "login", method)
 	c.admin, c.sess = a, se
 	return s.meData(c), nil
 }
 
+// openSession creates a session and sends its cookie.
+func (s *Server) openSession(c *reqCtx, se session) session {
+	tok, se := s.sess.create(se, c.ip, c.r.UserAgent())
+	cfg := s.set.Get()
+	http.SetCookie(c.w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: cfg.TLS != "off" || c.r.Header.Get("X-Forwarded-Proto") == "https", MaxAge: cfg.MaxHours * 3600})
+	return se
+}
+
 func (s *Server) logout(c *reqCtx) (any, error) {
-	s.sess.drop(c.admin.ID, c.sess.Key, "")
+	s.sess.drop(c.sess.Admin, c.sess.Key, "")
 	http.SetCookie(c.w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	return done, nil
 }
@@ -162,6 +173,9 @@ func (s *Server) loginVerify(c *reqCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if addr, is := strings.CutPrefix(id, boxID("")); is {
+		return s.boxVerify(c, addr, q.Token, q.Method, q.Code)
+	}
 	ok := false
 	a, err := s.admins.Get(id)
 	if err != nil || a.Disabled {
@@ -211,11 +225,16 @@ func (s *Server) meData(c *reqCtx) map[string]any {
 	return map[string]any{
 		"id": a.ID, "name": a.Name, "email": a.Email, "role": a.Role, "lang": a.Lang, "theme": a.Theme,
 		"totp": a.TOTP != "", "email_code": a.EmailCode, "recovery": len(a.Recovery), "must": s.mustDo(a),
-		"csrf": c.sess.CSRF, "mail_ready": cfg.SMTP.Host != "", "version": util.Version, "require_2fa": cfg.Require2FA,
+		"csrf": c.sess.CSRF, "mail_ready": cfg.SMTP.Host != "", "version": util.Version, "build": util.Build, "require_2fa": cfg.Require2FA,
 	}
 }
 
-func (s *Server) me(c *reqCtx) (any, error) { return s.meData(c), nil }
+func (s *Server) me(c *reqCtx) (any, error) {
+	if c.sess.Box != "" {
+		return boxMe(c.sess), nil
+	}
+	return s.meData(c), nil
+}
 
 // confirm asks for the current password before sensitive changes.
 func (s *Server) confirm(c *reqCtx, pw string) error {
@@ -297,34 +316,45 @@ func (s *Server) totpStart(c *reqCtx) (any, error) {
 	if err := s.confirm(c, q.Password); err != nil {
 		return nil, err
 	}
+	host, _, _ := strings.Cut(c.r.Host, ":")
+	return s.enrolTOTP(c.admin.ID, c.admin.Name+"@"+host)
+}
+
+// enrolTOTP shows a new key. It counts only after confirmTOTP.
+func (s *Server) enrolTOTP(id, label string) (any, error) {
 	secret := auth.NewTOTPSecret()
 	s.sess.mu.Lock()
-	s.sess.enroll[c.admin.ID] = &enrolment{totp: secret, expires: time.Now().Add(15 * time.Minute)}
+	s.sess.enroll[id] = &enrolment{totp: secret, expires: time.Now().Add(15 * time.Minute)}
 	s.sess.mu.Unlock()
-	host, _, _ := strings.Cut(c.r.Host, ":")
-	svg, err := auth.QRSVG(auth.TOTPURI("maddy xzitgui", c.admin.Name+"@"+host, secret))
+	svg, err := auth.QRSVG(auth.TOTPURI("maddy xzitgui", label, secret))
 	if err != nil {
 		return nil, err
 	}
 	return map[string]string{"secret": secret, "svg": svg}, nil
 }
 
-func (s *Server) totpConfirm(c *reqCtx) (any, error) {
+func (s *Server) confirmTOTP(c *reqCtx, id string) (secret string, step int64, err error) {
 	var q struct{ Code string }
-	if err := c.bind(&q); err != nil {
-		return nil, err
+	if err = c.bind(&q); err != nil {
+		return
 	}
-	var secret string
-	var step int64
-	err := s.enrolment(c.admin.ID, func(e *enrolment) error {
-		var ok bool
-		if step, ok = auth.CheckTOTP(e.totp, strings.ReplaceAll(q.Code, " ", ""), 0, time.Now()); !ok {
+	err = s.enrolment(id, func(e *enrolment) error {
+		ok := false
+		if e.totp != "" {
+			step, ok = auth.CheckTOTP(e.totp, strings.ReplaceAll(q.Code, " ", ""), 0, time.Now())
+		}
+		if !ok {
 			return errCode(422, "code_wrong")
 		}
 		secret = e.totp
-		delete(s.sess.enroll, c.admin.ID)
+		delete(s.sess.enroll, id)
 		return nil
 	})
+	return
+}
+
+func (s *Server) totpConfirm(c *reqCtx) (any, error) {
+	secret, step, err := s.confirmTOTP(c, c.admin.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +470,7 @@ func (s *Server) meRecovery(c *reqCtx) (any, error) {
 }
 
 func (s *Server) meSessions(c *reqCtx) (any, error) {
-	l := s.sess.list(c.admin.ID)
+	l := s.sess.list(c.sess.Admin)
 	slices.SortFunc(l, func(a, b session) int { return b.Seen.Compare(a.Seen) })
 	return map[string]any{"sessions": l, "current": c.sess.Key}, nil
 }
@@ -450,6 +480,6 @@ func (s *Server) meSessionDrop(c *reqCtx) (any, error) {
 	if err := c.bind(&q); err != nil {
 		return nil, err
 	}
-	s.sess.drop(c.admin.ID, q.Key, c.sess.Key)
+	s.sess.drop(c.sess.Admin, q.Key, c.sess.Key)
 	return done, nil
 }

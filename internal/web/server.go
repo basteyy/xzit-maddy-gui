@@ -27,6 +27,7 @@ type Server struct {
 	set    *Settings
 	h      *helper.Client
 	admins *auth.Store
+	boxes  *auth.Boxes
 	sess   *sessions
 	limit  *limiter
 	stats  *stats.Collector
@@ -45,7 +46,7 @@ type Server struct {
 // NewServer prepares the service.
 func NewServer(set *Settings) *Server {
 	c := set.Get()
-	s := &Server{set: set, h: helper.NewClient(c.Socket), admins: auth.Open(c.DataDir), sess: newSessions(),
+	s := &Server{set: set, h: helper.NewClient(c.Socket), admins: auth.Open(c.DataDir), boxes: auth.OpenBoxes(c.DataDir), sess: newSessions(),
 		limit: &limiter{m: map[string]*attempts{}}, domains: map[string]bool{}, accounts: map[string]bool{}, dnsLast: map[string]dnsResult{}}
 	s.certs = &certSource{s: s}
 	s.stats = &stats.Collector{Dir: filepath.Join(c.DataDir, "stats"), Journalctl: c.Journalctl, Unit: c.MaddyUnit,
@@ -248,10 +249,12 @@ func sendErr(w http.ResponseWriter, err error) {
 type access int
 
 const (
-	open  access = iota // no session
-	self                // any session, even if a password change is due
-	admin               // regular administrator
-	super               // superadmin only
+	open   access = iota // no session
+	anyone               // every session, administrator or mailbox
+	owner                // a mailbox, only for its own settings
+	self                 // any administrator, even if a password change is due
+	admin                // regular administrator
+	super                // superadmin only
 )
 
 type handler func(*reqCtx) (any, error)
@@ -292,11 +295,32 @@ func (s *Server) wrap(need access, f handler) http.HandlerFunc {
 				sendErr(w, errCode(401, "login_required"))
 				return
 			}
-			a, err := s.admins.Get(se.Admin)
-			if err != nil || a.Disabled {
-				s.sess.drop(se.Admin, "", "")
-				sendErr(w, errCode(401, "login_required"))
-				return
+			var a auth.Admin
+			if se.Box != "" {
+				// A mailbox never gets past this point for anything else.
+				if need != anyone && need != owner {
+					sendErr(w, errCode(403, "forbidden"))
+					return
+				}
+				if valid, err := s.boxValid(r.Context(), se); err != nil {
+					sendErr(w, err)
+					return
+				} else if !valid {
+					s.sess.drop(se.Admin, se.Key, "")
+					sendErr(w, errCode(401, "login_required"))
+					return
+				}
+			} else {
+				if need == owner {
+					sendErr(w, errCode(403, "forbidden"))
+					return
+				}
+				var err error
+				if a, err = s.admins.Get(se.Admin); err != nil || a.Disabled {
+					s.sess.drop(se.Admin, "", "")
+					sendErr(w, errCode(401, "login_required"))
+					return
+				}
 			}
 			if r.Method != "GET" && r.Header.Get("X-CSRF-Token") != se.CSRF {
 				sendErr(w, errCode(403, "bad_csrf"))

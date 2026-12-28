@@ -80,10 +80,38 @@ sudo /opt/maddy-xzitgui/bin/get-certificate mail.example.org you@example.org
 ### Passwords and app passwords
 
 - A changed mailbox password takes effect immediately. maddy reads it at every sign-in, so no restart is needed.
-- In addition, every mailbox can have up to 10 app passwords, for example one per device. Create them under **Mailboxes** with the phone icon. If a device is lost, you only delete the password of that device.
+- In addition, every mailbox can have up to 10 app passwords, for example one per device. Create them under **Mailboxes**: click **App passwords** below the address or the phone icon. If a device is lost, you only delete the password of that device.
 - An app password is valid for receiving and sending (IMAP and SMTP) with exactly one mailbox. Enter it with the hyphens.
 - New and deleted app passwords take effect within 30 seconds. A connection that is already open only ends when the device closes it or maddy restarts.
 - If you change the mailbox password, the app passwords stay valid. If you delete the mailbox, they are deleted as well.
+
+### Own area for mailbox owners
+
+Everyone who has a mailbox signs in on the same page with the email address and the mailbox password. They only see their own mailbox. An app password does not open this area, so a lost device cannot take over the whole mailbox.
+
+| Tab | What it is for |
+|---|---|
+| Mailbox | storage used, details for the mail program, disposable addresses, permitted sender addresses |
+| Security | app passwords, mailbox password, second factor, end other sessions |
+| Forwarding | send mail to up to five addresses, with or without a copy in the mailbox |
+| Filters | block senders, sort mail into folders |
+| History | see whether a mail was delivered, refused or recognised as spam |
+
+A changed password or a deleted mailbox ends all other sessions immediately. A superadmin can switch the own area off under **Settings, Access** with **Mailboxes may sign in here**. Forwarding and filters that are already set up keep working.
+
+**Disposable addresses.** `anna+shop@example.org` arrives in the mailbox `anna@example.org` without any setup, and the word after the plus is up to you. If a shop passes the address on, the recipient tells you who did it. A sorting rule "Recipient contains anna+shop" then sends only this address to the spam folder. Some websites refuse the plus, and the real address stays readable. To hide it completely, you need an alias that an admin creates and deletes later. This depends on the line `optional_step regexp "(.+)\+(.+)@(.+)" "$1@$3"`, which is part of the default `maddy.conf`. Without it, the interface does not show the section.
+
+**Forwarding.** Saving requires the mailbox password. Admins see all forwarding under **Mailboxes** and **Aliases**. Under **Settings, Access** you can forbid forwarding to other servers. Existing forwarding to other servers then ends immediately.
+
+- Leave the copy in the mailbox switched on. Otherwise a mail is lost if the target refuses it, because maddy does not send error messages to senders on other servers. With a copy, the failed forwarding appears in the history.
+- Mail that maddy recognises as spam never goes to other servers.
+- If an admin has already created an alias for the same address, the owner can only look at it.
+
+**Filters.** They apply from the next mail on. Blocked senders go to the spam folder. After that, the first matching sorting rule decides. It looks at the sender, subject or recipient, and for the recipient the To and Cc fields count. The interface creates missing folders. If a mail program does not show a new folder, subscribe to it there. If somebody deletes the folder later, the mail stays in the inbox. What maddy itself recognises as spam always goes to the spam folder. Filters only affect the mailbox, forwarding happens before.
+
+**Second factor.** It only protects this web interface. Mail programs cannot ask for a code, so the mailbox password or an app password is still enough there. If the phone and the recovery codes are lost, an admin switches the second factor off under **Mailboxes**.
+
+**History.** It only shows mail from and to the own addresses, without IP addresses and without other recipients. Somebody who gets an address that belonged to someone else before does not see the old entries.
 
 ### Switching receiving and sending
 
@@ -101,7 +129,7 @@ There are switches for the whole server, per domain and per mailbox.
 
 ### Aliases and forwarding
 
-An alias can have many targets, also on other servers. If a mailbox should keep a copy, add its own address as a target. Entries in `/etc/maddy/aliases` stay valid and are only shown.
+An alias can have many targets, also on other servers. If a mailbox should keep a copy, add its own address as a target. Mailboxes that receive mail through an alias may also send with this address, for example as `info@example.org`. To do so, add it as another identity in the mail program. If you do not want this, switch off **Targets may send with this address** in the alias. Entries in `/etc/maddy/aliases` stay valid and are only shown.
 
 Mail forwarded to other servers keeps its original sender. Some providers treat it as spam for that reason.
 
@@ -144,7 +172,7 @@ Backups contain password hashes and private keys.
 | Mailboxes, aliases, domains, switches, statistics, DNS, queue, log, restarting maddy | yes | yes |
 | Admin accounts, firewall, backups, settings, change log | no | yes |
 
-Every admin can set up an authenticator app, codes by email or both. For codes by email, a superadmin first has to set up mail delivery under **Settings, Login codes**. **Set up automatically** is the easiest way. Use an address for the codes that is not hosted on this server.
+Every admin can set up an authenticator app, codes by email or both. For codes by email, a superadmin first has to set up mail delivery under **Settings, Login codes**. **Set up automatically** is the easiest way. Use an address for the codes that is not hosted on this server. Mailbox owners set up their second factor in their own area, with an authenticator app only.
 
 ## Behind nginx or Caddy
 
@@ -184,9 +212,9 @@ sudo maddy-xzitgui restore FILE [--with-gui]
 
 ## Update and removal
 
-**Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept, and the script asks nothing about the interface. At the end it names the existing admin accounts. Do not uninstall anything first.
+**Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept, and the script asks nothing about the interface. At the end it names the existing admin accounts. If new functions need lines in `maddy.conf`, the script inserts them and maddy restarts briefly. Do not uninstall anything first.
 
-**Removal:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm. To remove them, copy the matching version from `/etc/maddy/xzitgui/conf-history/` back and restart maddy.
+**Removal:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm: aliases and forwarding keep working, filters do not, so all mail goes to the inbox. To remove them, copy the matching version from `/etc/maddy/xzitgui/conf-history/` back and restart maddy.
 
 ## Troubleshooting
 
@@ -197,6 +225,7 @@ sudo maddy-xzitgui restore FILE [--with-gui]
 | "maddy refused the new configuration" | The message names the reason, often a missing certificate. Check with `sudo -u maddy maddy verify-config` |
 | "maddy.conf differs from the usual layout" | **Settings, Mail server** shows the sections to insert by hand |
 | "maddy is still running with the old version" | `maddy.conf` was changed after the start. Press **Restart** in the overview. `systemctl reload maddy` is not enough: maddy up to 0.9.8 only reacts to the first reload after a start |
+| A feature from this manual is missing | Below the version number at the bottom left you find when the interface was **built**, on the command line `maddy-xzitgui version` shows it. If this is older than your ZIP, the update was not installed |
 | Statistics stay empty | maddy has to log to stderr or syslog, which is the default. Look for a `log` line in `maddy.conf` |
 | Mail does not go out | **Queue** shows the reason. With timeouts, the provider usually blocks port 25 |
 | Mail programs get no answer on port 465, or the log says `DATA error … i/o timeout` | See [Large packets do not arrive](#large-packets-do-not-arrive) |
@@ -254,16 +283,19 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (user maddygui, no root rights)
 | `/opt/maddy-xzitgui/` | program and web files |
 | `/etc/maddy-xzitgui/web/config.json` | settings of the interface |
 | `/etc/maddy-xzitgui/helper.json` | paths for the helper, root only |
-| `/var/lib/maddy-xzitgui/` | admin accounts, statistics, change log |
-| `/etc/maddy/xzitgui/` | aliases, switches, app passwords, earlier versions of `maddy.conf` |
+| `/var/lib/maddy-xzitgui/` | admin accounts, second factors of mailboxes, statistics, change log |
+| `/etc/maddy/xzitgui/` | aliases, switches, app passwords, filters, earlier versions of `maddy.conf` |
 | `/var/backups/maddy-xzitgui/` | backups |
 
 **Building it yourself:** with Go 1.24 or newer, `./build.sh` creates both program files. No other packages are needed.
 
 ## Known limits
 
-- Installation, integration into `maddy.conf` and startup have worked on a real Ubuntu server with maddy 0.9.8. Signing in with app passwords was checked with the original code of maddy 0.9.8. So far, the other functions have only been tested on a test bench with the configuration parser, database schema and log format of maddy 0.9.8. Make a backup before larger changes.
+- Installation, integration into `maddy.conf` and startup have worked on a real Ubuntu server with maddy 0.9.8. Signing in with app passwords, the filters and the check of the sender address were tested with the original code of maddy 0.9.8. So far, the other functions have only been tested on a test bench with the configuration parser, database schema and log format of maddy 0.9.8. Make a backup before larger changes.
 - App passwords require that the mailbox passwords are stored in `auth.pass_table`, which is the default of maddy. They are not available with PAM or LDAP.
+- Mailbox owners can only sign in if maddy stores the passwords in SQLite and with bcrypt. Both are the default of maddy. **Require a second factor for all admins** does not apply to them.
+- There is no out-of-office reply, because maddy cannot send automatic answers.
+- Short entries without a domain in `/etc/maddy/aliases` (`sales: anna`) only count for incoming mail. Forwarding that Anna sets up herself does not affect them. Create the alias in the interface for that.
 - New and deleted domains, new DKIM keys, the integration into `maddy.conf` and "Try again" in the queue restart maddy. Open connections are dropped, and mail programs reconnect by themselves.
 - Backups and mailbox sizes only work with SQLite, not with PostgreSQL.
 - Enter international domain names in the form `xn--…`.

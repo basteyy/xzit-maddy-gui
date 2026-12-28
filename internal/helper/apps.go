@@ -145,7 +145,10 @@ func (h *Helper) appDelete(_ context.Context, r AppReq) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(l, func(p maddyconf.AppPassword) bool { return p.ID == r.ID })
+	i := slices.IndexFunc(l, func(p maddyconf.AppPassword) bool {
+		// With an address, only passwords of this mailbox can be deleted.
+		return p.ID == r.ID && (r.Address == "" || p.Address == util.NormAddr(r.Address))
+	})
 	if i < 0 {
 		return nil, fail("not_found", nil)
 	}

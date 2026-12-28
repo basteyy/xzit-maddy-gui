@@ -4,11 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 version=$(cat VERSION)
+build=$(date -u +%Y-%m-%dT%H:%MZ)
 go vet ./...
 go test ./...
 for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X xzit.de/maddy-xzitgui/internal/util.Version=$version" \
+    -ldflags "-s -w -X xzit.de/maddy-xzitgui/internal/util.Version=$version -X xzit.de/maddy-xzitgui/internal/util.Build=$build" \
     -o "bin/maddy-xzitgui-linux-$arch" .
 done
 (cd bin && sha256sum maddy-xzitgui-linux-* > SHA256SUMS)

@@ -26,9 +26,15 @@ type Info struct {
 	StorageDSN    string   `json:"-"`
 	AuthDriver    string   `json:"auth_driver"`
 	AuthDSN       string   `json:"-"`
+	AuthTable     string   `json:"-"`
+	AuthKey       string   `json:"-"`
+	AuthValue     string   `json:"-"`
 	CanDomains    bool     `json:"can_domains"`
 	Integrated    bool     `json:"integrated"`
 	AppPasswords  bool     `json:"app_passwords"`
+	Filters       bool     `json:"filters"`
+	Senders       bool     `json:"senders"`
+	Plus          bool     `json:"plus"`
 	ManualAliases string   `json:"-"`
 }
 
@@ -162,12 +168,20 @@ func Describe(f *File) Info {
 			}
 		case "auth.pass_table", "pass_table":
 			if first(n.Args) == "local_authdb" {
-				in.AuthDriver, in.AuthDSN = dbOf(n.Child("table"))
+				t := n.Child("table")
+				in.AuthDriver, in.AuthDSN = dbOf(t)
+				in.AuthTable, in.AuthKey, in.AuthValue = "", "key", "value"
+				for name, to := range map[string]*string{"table_name": &in.AuthTable, "key_column": &in.AuthKey, "value_column": &in.AuthValue} {
+					if t != nil && t.Child(name) != nil {
+						*to = first(f.Expand(t.Child(name).Args))
+					}
+				}
 			}
 		}
 	}
 	in.Integrated = IsIntegrated(f)
 	in.AppPasswords = HasAppPasswords(f)
+	in.Filters, in.Senders, in.Plus = HasFilters(f), HasSenders(f), HasPlus(f)
 	return in
 }
 
