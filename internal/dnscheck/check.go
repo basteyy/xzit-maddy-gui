@@ -13,10 +13,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"xzit.de/maddy-xzitgui/internal/mtasts"
 )
 
 // States of a check.
@@ -47,6 +50,7 @@ type Input struct {
 	Selector string
 	DKIM     string // expected record
 	Cert     []byte // PEM chain
+	STS      string // record for the MTA-STS policy of this server
 }
 
 // Checker runs the checks.
@@ -169,13 +173,13 @@ func (c *Checker) Server(ctx context.Context, in Input) []Item {
 			tlsa.State, tlsa.Code = Fail, "tlsa_wrong"
 		}
 	}
-	items = append(items, tlsa, certItem(in, time.Now()), c.outbound(ctx))
+	items = append(items, tlsa, Cert(in, time.Now()), c.outbound(ctx))
 	return items
 }
 
 // Domain checks the records of one mail domain.
 func (c *Checker) Domain(ctx context.Context, in Input) []Item {
-	checks := []func(context.Context, Input) Item{c.mx, c.spf, c.dkim, c.dmarc, c.mtasts, c.tlsrpt}
+	checks := []func(context.Context, Input) Item{c.mx, c.spf, c.dkim, c.dmarc, c.mtasts, c.TLSRPT}
 	items := make([]Item, len(checks))
 	var wg sync.WaitGroup
 	for i, f := range checks {
@@ -451,61 +455,173 @@ func (c *Checker) dmarc(ctx context.Context, in Input) Item {
 	return it
 }
 
-func (c *Checker) mtasts(ctx context.Context, in Input) Item {
-	it := Item{ID: "mtasts", Name: "_mta-sts." + in.Domain, Type: "TXT",
-		Expected: "v=STSv1; id=" + time.Now().Format("20060102"), Found: []string{}}
-	rs, err := c.DNS.Lookup(ctx, it.Name, TypeTXT)
+// STSName checks where mta-sts.DOMAIN points to. The suggestion is a CNAME for
+// the mail server, which never has to change. An address works just as well.
+func (c *Checker) STSName(ctx context.Context, in Input) Item {
+	it := Item{ID: "stsname", Name: "mta-sts." + in.Domain, Type: "CNAME", Expected: in.Hostname + ".", Found: []string{}}
+	alias, err := c.DNS.Fresh(ctx, it.Name, TypeCNAME)
 	if dnsFail(&it, err) {
 		return it
 	}
-	it.Found = withPrefix(rs, "v=STSv1")
-	if len(it.Found) == 0 {
-		it.State, it.Code = Info, "mtasts_optional"
-		return it
+	name := it.Name
+	for _, r := range alias {
+		name = strings.TrimSuffix(r.Data, ".")
+		it.Found = append(it.Found, name+".")
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://mta-sts."+in.Domain+"/.well-known/mta-sts.txt", nil)
-	res, err := c.HTTP.Do(req)
-	if err != nil {
-		it.State, it.Code, it.Detail = Fail, "mtasts_file", err.Error()
-		return it
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	if res.StatusCode != 200 {
-		it.State, it.Code, it.Detail = Fail, "mtasts_file", res.Status
-		return it
-	}
-	mode, match := "", false
-	for _, l := range strings.Split(string(b), "\n") {
-		k, v, _ := strings.Cut(l, ":")
-		v = strings.TrimSpace(v)
-		switch strings.TrimSpace(k) {
-		case "mode":
-			mode = v
-		case "mx":
-			if eq(v, in.Hostname) {
-				match = true
-			} else if s, ok := strings.CutPrefix(v, "*."); ok {
-				_, rest, _ := strings.Cut(in.Hostname, ".")
-				match = match || eq(s, rest)
+	n, other := 0, ""
+	for _, typ := range []uint16{TypeA, TypeAAAA} {
+		rs, err := c.DNS.Fresh(ctx, name, typ)
+		if dnsFail(&it, err) {
+			return it
+		}
+		for _, r := range rs {
+			n++
+			it.Found = append(it.Found, r.Data)
+			if a, err := netip.ParseAddr(r.Data); err != nil || !slices.Contains(in.IPs, a.Unmap()) {
+				other = map[uint16]string{TypeA: "wrong_ip", TypeAAAA: "sts_ip6"}[typ]
 			}
 		}
 	}
 	switch {
-	case !match:
-		it.State, it.Code = Fail, "mtasts_mx"
-	case mode != "enforce":
-		it.State, it.Code, it.Detail = Warn, "mtasts_mode", mode
+	case n == 0 && len(alias) > 0:
+		it.State, it.Code = Fail, "sts_alias"
+	case n == 0:
+		it.State, it.Code = Fail, "missing"
+	case len(in.IPs) == 0:
+		it.State, it.Code = Info, "ip_unknown"
+	case other == "sts_ip6":
+		it.State, it.Code = Warn, other // the server may have several
+	case other != "":
+		it.State, it.Code = Fail, other
 	default:
 		it.State, it.Code = OK, "ok"
 	}
 	return it
 }
 
-func (c *Checker) tlsrpt(ctx context.Context, in Input) Item {
+// STSRecord checks the TXT record that announces a policy. in.STS is the
+// record that belongs to the policy of this server, if there is one.
+func (c *Checker) STSRecord(ctx context.Context, in Input) Item {
+	it := Item{ID: "mtasts", Name: "_mta-sts." + in.Domain, Type: "TXT", Expected: in.STS, Found: []string{}}
+	rs, err := c.DNS.Fresh(ctx, it.Name, TypeTXT)
+	if dnsFail(&it, err) {
+		return it
+	}
+	it.Found = withPrefix(rs, "v=STSv1")
+	id := func(rec string) string {
+		for _, t := range strings.Split(rec, ";") {
+			if k, v, _ := strings.Cut(t, "="); strings.TrimSpace(k) == "id" {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	switch {
+	case len(it.Found) == 0 && in.STS == "":
+		it.State, it.Code = Info, "mtasts_optional"
+	case len(it.Found) == 0:
+		it.State, it.Code = Warn, "mtasts_txt"
+	case len(it.Found) > 1:
+		it.State, it.Code = Fail, "mtasts_multiple"
+	case in.STS != "" && id(it.Found[0]) != id(in.STS):
+		it.State, it.Code = Warn, "mtasts_id"
+	default:
+		it.State, it.Code = OK, "ok"
+	}
+	return it
+}
+
+// DialSTS connects to mta-sts.DOMAIN by asking the DNS like the other checks,
+// because the system might remember that the name did not exist.
+func (c *Client) DialSTS(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	host, port, _ := net.SplitHostPort(addr)
+	name := host
+	if al, _ := c.Fresh(ctx, host, TypeCNAME); len(al) > 0 {
+		name = strings.TrimSuffix(al[0].Data, ".")
+	}
+	err := errors.New("no address for " + host)
+	for _, typ := range []uint16{TypeA, TypeAAAA} {
+		rs, lerr := c.Fresh(ctx, name, typ)
+		if lerr != nil && !errors.Is(lerr, ErrNX) {
+			err = lerr
+		}
+		for _, r := range rs {
+			var conn net.Conn
+			if conn, err = d.DialContext(ctx, network, net.JoinHostPort(r.Data, port)); err == nil {
+				return conn, nil
+			}
+		}
+	}
+	return nil, err
+}
+
+func (c *Checker) stsFetch(ctx context.Context, d string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://mta-sts."+d+"/.well-known/mta-sts.txt", nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		if u := (*url.Error)(nil); errors.As(err, &u) {
+			err = u.Err // the address is shown anyway
+		}
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return "", errors.New(res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	return string(b), err
+}
+
+// STSFile fetches the policy the way other mail servers do and compares it.
+func (c *Checker) STSFile(ctx context.Context, in Input, want string) Item {
+	it := Item{ID: "stsfile", Name: "https://mta-sts." + in.Domain + "/.well-known/mta-sts.txt", Type: "HTTPS", Found: []string{}}
+	got, err := c.stsFetch(ctx, in.Domain)
+	flat := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	switch {
+	case err != nil:
+		it.State, it.Code, it.Detail = Fail, "sts_fetch", err.Error()
+	case flat(got) != flat(want):
+		it.State, it.Code = Fail, "sts_other"
+	default:
+		it.State, it.Code = OK, "ok"
+	}
+	return it
+}
+
+func (c *Checker) mtasts(ctx context.Context, in Input) Item {
+	it := c.STSRecord(ctx, in)
+	if len(it.Found) != 1 {
+		return it
+	}
+	text, err := c.stsFetch(ctx, in.Domain)
+	if err != nil {
+		it.State, it.Code, it.Detail = Fail, "mtasts_file", err.Error()
+		return it
+	}
+	p, err := mtasts.Parse(text)
+	switch {
+	case err != nil:
+		it.State, it.Code, it.Detail = Fail, "mtasts_bad", err.Error()
+	case p.Mode == mtasts.None:
+		it.State, it.Code = Info, "mtasts_none"
+	case !p.Covers(in.Hostname):
+		it.State, it.Code = Fail, "mtasts_mx"
+	case it.State != OK:
+	case p.Mode != mtasts.Enforce:
+		it.State, it.Code, it.Detail = Warn, "mtasts_mode", p.Mode
+	}
+	return it
+}
+
+// TLSRPT checks the record that asks for reports about failed encryption.
+func (c *Checker) TLSRPT(ctx context.Context, in Input) Item {
 	it := Item{ID: "tlsrpt", Name: "_smtp._tls." + in.Domain, Type: "TXT",
 		Expected: "v=TLSRPTv1; rua=mailto:postmaster@" + in.Domain, Found: []string{}}
-	rs, err := c.DNS.Lookup(ctx, it.Name, TypeTXT)
+	rs, err := c.DNS.Fresh(ctx, it.Name, TypeTXT)
 	if dnsFail(&it, err) {
 		return it
 	}
@@ -549,7 +665,8 @@ func matchTLSA(rec string, pemChain []byte) bool {
 	return rec == "3 0 1 "+hex.EncodeToString(h[:])
 }
 
-func certItem(in Input, now time.Time) Item {
+// Cert checks the certificate of the mail server.
+func Cert(in Input, now time.Time) Item {
 	it := Item{ID: "cert", Name: in.Hostname, Type: "TLS", Found: []string{}}
 	c := leaf(in.Cert)
 	if c == nil {
@@ -601,4 +718,24 @@ func (c *Checker) outbound(ctx context.Context) Item {
 	conn.Close()
 	it.State, it.Code = OK, "ok"
 	return it
+}
+
+// Trusted reports whether other servers accept the certificate for host.
+// Unlike for ordinary mail, MTA-STS makes this a condition.
+func Trusted(pemChain []byte, host string) error {
+	var certs []*x509.Certificate
+	for b, rest := pem.Decode(pemChain); b != nil; b, rest = pem.Decode(rest) {
+		if c, err := x509.ParseCertificate(b.Bytes); err == nil {
+			certs = append(certs, c)
+		}
+	}
+	if len(certs) == 0 {
+		return errors.New("no certificate")
+	}
+	pool := x509.NewCertPool()
+	for _, c := range certs[1:] {
+		pool.AddCert(c)
+	}
+	_, err := certs[0].Verify(x509.VerifyOptions{DNSName: host, Intermediates: pool})
+	return err
 }

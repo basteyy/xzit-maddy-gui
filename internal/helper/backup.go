@@ -555,7 +555,7 @@ func (h *Helper) restore(ctx context.Context, file string, gui bool) (err error)
 			return serr
 		}
 		s := st.Sys().(*syscall.Stat_t)
-		for _, n := range []string{"admins.json", "mailboxes.json", "config.json"} {
+		for _, n := range []string{"admins.json", "mailboxes.json", "mta-sts.json", "config.json"} {
 			b, rerr := os.ReadFile(filepath.Join(stage, "gui", n))
 			if rerr != nil {
 				continue

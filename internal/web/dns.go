@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net"
-	"net/http"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -100,15 +99,7 @@ func (s *Server) dnsRun(c *reqCtx) (any, error) {
 	var pair helper.TLSPair
 	s.h.Call(ctx, "tls.pair", nil, &pair)
 	cfg := s.set.Get()
-	cl := &dnscheck.Client{Timeout: 4 * time.Second}
-	for _, r := range cfg.Resolvers {
-		if _, err := netip.ParseAddrPort(r); err != nil {
-			r = net.JoinHostPort(r, "53")
-		}
-		cl.Servers = append(cl.Servers, r)
-	}
-	ch := &dnscheck.Checker{DNS: cl, HTTP: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		Dial: (&net.Dialer{}).DialContext}
+	ch := s.checker()
 	base := dnscheck.Input{Hostname: st.Conf.Hostname, IPs: PublicIPs(cfg.PublicIPs), Selector: st.Conf.Selector, Cert: []byte(pair.Cert)}
 
 	var mu sync.Mutex
@@ -136,6 +127,9 @@ func (s *Server) dnsRun(c *reqCtx) (any, error) {
 		}
 		in := base
 		in.Domain = d
+		if p, ok := s.sts.policy(d); ok {
+			in.STS = p.Record()
+		}
 		for _, k := range keys {
 			if k.Domain == d {
 				in.DKIM = k.Record

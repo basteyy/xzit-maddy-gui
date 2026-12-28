@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the program files for amd64 and arm64. Needs Go 1.24 or newer and no
+# Builds the program files for amd64 and arm64. Needs Go 1.25 or newer and no
 # other dependencies.
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -65,6 +65,11 @@ func (s *Server) routes(api func(string, access, handler)) {
 	api("POST domains", admin, s.domainAdd)
 	api("POST domains/delete", admin, s.domainDelete)
 	api("POST domains/dkim", admin, s.dkimRotate)
+	api("GET mta-sts", admin, s.stsList)
+	api("GET mta-sts/check", admin, s.stsCheck)
+	api("POST mta-sts", admin, s.stsSave)
+	api("POST mta-sts/delete", admin, s.stsDelete)
+	api("POST mta-sts/cert", admin, s.stsCert)
 	api("GET stats", admin, s.statsReport)
 	api("GET history", admin, s.history)
 	api("GET dns", admin, s.dnsShow)
@@ -560,6 +565,9 @@ func (s *Server) domainDelete(c *reqCtx) (any, error) {
 	}
 	s.refresh(c.ctx())
 	c.log("domain.delete", q.Name)
+	if err := s.stsDrop(q.Name, true); err != nil {
+		return nil, err
+	}
 	return done, s.editRules(c.ctx(), func(r *maddyconf.Rules) error {
 		in := func(x string) bool { return x == q.Name || strings.HasSuffix(x, "@"+q.Name) }
 		r.RecvBlocked = slices.DeleteFunc(r.RecvBlocked, in)
@@ -912,6 +920,8 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		MailboxLogin   *bool     `json:"mailbox_login"`
 		ForwardOut     *bool     `json:"forward_external"`
 		HistoryDays    *int      `json:"history_days"`
+		STSProxy       *bool     `json:"sts_proxy"`
+		ACMEAgreed     *bool     `json:"acme_agreed"`
 		Resolvers      *[]string
 		PublicIPs      *[]string `json:"public_ips"`
 		SMTP           *SMTP
@@ -937,6 +947,8 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		put(&x.MailboxLogin, q.MailboxLogin)
 		put(&x.ForwardOut, q.ForwardOut)
 		put(&x.HistoryDays, q.HistoryDays)
+		put(&x.STSProxy, q.STSProxy)
+		put(&x.ACMEAgreed, q.ACMEAgreed)
 		put(&x.Resolvers, q.Resolvers)
 		put(&x.PublicIPs, q.PublicIPs)
 		put(&x.Minified, q.Minified)
@@ -969,6 +981,9 @@ func (s *Server) settingsSave(c *reqCtx) (any, error) {
 		if err := s.stopForeign(c.ctx()); err != nil {
 			return nil, err
 		}
+	}
+	if old.STSProxy != now.STSProxy || old.ACMEAgreed != now.ACMEAgreed {
+		s.sts.wake()
 	}
 	restart := old.Listen != now.Listen || old.Port != now.Port || (old.TLS == "off") != (now.TLS == "off")
 	if old.TLS != now.TLS || old.CertFile != now.CertFile || old.KeyFile != now.KeyFile {

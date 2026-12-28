@@ -206,7 +206,7 @@ Pages.domains = async (el, reload) => {
     h('section', { class: 'panel' }, table([[T('do_name'), ''], [T('nav_mailboxes'), 'num'], [T('nav_aliases'), 'num'], [T('recv'), ''], [T('send'), ''], ['', 'acts']],
       d.domains.map((x) => [[h('strong', { class: 'text-break' }, x.name), ' ', x.primary && h('span', { class: 'tag' }, T('do_primary'))], num(x.mailboxes), num(x.aliases),
         mailSwitch('recv', x.name, x.recv, { disabled: !d.integrated, done: reload }), mailSwitch('send', x.name, x.send, { disabled: !d.integrated, done: reload, email2fa: d.email_2fa }),
-        [btn(T('do_dkim'), () => dkim(x), { icon: 'key' }), ' ', !x.primary && d.can_edit && iconBtn('trash', T('do_remove'), () => ask(T('do_del_q', { d: x.name }), T('do_del_t'), T('do_remove'), async () => { await post('domains/delete', { name: x.name }); toast(T('do_removed', { d: x.name })); reload(); }), true)]])))]);
+        [btn(T('do_dkim'), () => dkim(x), { icon: 'key' }), ' ', h('a', { class: 'btn btn-plain', href: '#/sts/' + x.name, title: 'MTA-STS', 'aria-label': 'MTA-STS ' + x.name }, icon('shield-check'), h('span', { class: 'd-md-none d-xl-inline' }, ' MTA-STS')), ' ', !x.primary && d.can_edit && iconBtn('trash', T('do_remove'), () => ask(T('do_del_q', { d: x.name }), T('do_del_t'), T('do_remove'), async () => { await post('domains/delete', { name: x.name }); toast(T('do_removed', { d: x.name })); reload(); }), true)]])))]);
 };
 
 // --- statistics ---
@@ -277,8 +277,20 @@ Pages.queue = async (el, reload) => {
 };
 
 // --- DNS ---
-const DNS_NAME = { spf: 'SPF', dkim: 'DKIM', dmarc: 'DMARC', mtasts: 'MTA-STS', tlsrpt: 'TLS-RPT', port25: 'Port 25' };
+const DNS_NAME = { spf: 'SPF', dkim: 'DKIM', dmarc: 'DMARC', mtasts: 'MTA-STS', stsfile: 'HTTPS', tlsrpt: 'TLS-RPT', port25: 'Port 25' };
 const DNS_ICON = { ok: ['check-circle-fill', 'good'], warn: ['exclamation-triangle-fill', 'warn'], fail: ['x-octagon-fill', 'bad'], info: ['info-circle', 'soft'] };
+// dnsRow shows one result of a check. With full, the value for the DNS appears
+// even if everything is fine.
+function dnsRow(i, full, ...more) {
+  const [ic, cls] = DNS_ICON[i.state];
+  const found = i.id === 'cert' && i.found.length ? [T('dn_until', { d: day(i.found[0], { dateStyle: 'medium' }) }) + (i.detail ? ' (' + i.detail + ')' : '')] : i.found;
+  const detail = i.detail && i.id !== 'cert';
+  const wantRow = i.expected && (full || i.state !== 'ok');
+  return h('div', { class: 'dns-row' }, h('div', { class: cls }, icon(ic), h('span', { class: 'visually-hidden' }, i.state)), h('div', {}, h('strong', {}, DNS_NAME[i.id] || i.type), DNS_NAME[i.id] && i.type === 'TXT' && h('div', { class: 'soft small' }, 'TXT')), h('div', {},
+    full && i.expected ? h('div', { class: 'dns-rec mt-0' }, h('span', { class: 'mono' }, i.name), copyBtn(i.name)) : h('div', { class: 'mono' }, i.name), h('div', {}, T('dns_' + i.code), detail && h('span', { class: 'soft' }, ' ' + i.detail)),
+    wantRow && h('div', { class: 'dns-rec' }, h('span', { class: 'soft' }, T('dn_want')), h('span', { class: 'mono' }, i.expected), copyBtn(i.expected)),
+    (found.length || (i.expected && i.state !== 'ok')) && i.type !== 'TCP 25' ? h('div', { class: 'dns-rec' }, h('span', { class: 'soft' }, T('dn_have')), h('div', { class: 'mono' }, found.length ? found.map((f) => h('div', {}, f)) : h('span', { class: 'soft' }, T('dn_nothing')))) : null, more));
+}
 Pages.dns = async (el) => {
   const out = h('div');
   const show = (d) => {
@@ -286,16 +298,7 @@ Pages.dns = async (el) => {
     out.replaceChildren();
     add(out, [!d.ips.length && note('warn-note', T('dn_noip')), !res.length && h('section', { class: 'panel' }, empty(T('dn_none'))),
       res.map((r) => [h('div', { class: 'd-flex flex-wrap align-items-baseline gap-2 mb-2' }, h('h2', { class: 'm-0' }, r.domain || T('dn_server', { h: (r.items[0] || {}).name || '' })), h('span', { class: 'soft small' }, T('dn_last', { t: dateTime(r.time) }))),
-        h('section', { class: 'panel' }, r.items.map((i) => {
-          const [ic, cls] = DNS_ICON[i.state];
-          const found = i.id === 'cert' && i.found.length ? [T('dn_until', { d: day(i.found[0], { dateStyle: 'medium' }) }) + (i.detail ? ' (' + i.detail + ')' : '')] : i.found;
-          const detail = i.detail && i.id !== 'cert';
-          const wantRow = i.expected && i.state !== 'ok';
-          return h('div', { class: 'dns-row' }, h('div', { class: cls }, icon(ic), h('span', { class: 'visually-hidden' }, i.state)), h('div', {}, h('strong', {}, DNS_NAME[i.id] || i.type), DNS_NAME[i.id] && i.type === 'TXT' && h('div', { class: 'soft small' }, 'TXT')), h('div', {},
-            h('div', { class: 'mono' }, i.name), h('div', {}, T('dns_' + i.code), detail && h('span', { class: 'soft' }, ' ' + i.detail)),
-            wantRow && h('div', { class: 'dns-rec' }, h('span', { class: 'soft' }, T('dn_want')), h('span', { class: 'mono' }, i.expected), copyBtn(i.expected)),
-            (found.length || wantRow) && i.type !== 'TCP 25' ? h('div', { class: 'dns-rec' }, h('span', { class: 'soft' }, T('dn_have')), h('div', { class: 'mono' }, found.length ? found.map((f) => h('div', {}, f)) : h('span', { class: 'soft' }, T('dn_nothing')))) : null));
-        }))])]);
+        h('section', { class: 'panel' }, r.items.map((i) => dnsRow(i, false, i.id === 'mtasts' && i.state !== 'ok' && h('a', { class: 'd-inline-block mt-1', href: '#/sts/' + r.domain }, T(i.expected ? 'edit' : 'sts_set')))))])]);
   };
   const run = btn(T('dn_run'), async () => {
     run.lastChild.textContent = T('dn_running');

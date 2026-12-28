@@ -156,6 +156,7 @@ type Firewall struct {
 	Rules     []FWRule `json:"rules"`
 	SSHPorts  []int    `json:"ssh_ports"`
 	GUIPort   int      `json:"gui_port"`
+	HTTPS     bool     `json:"https_open"` // port 443 is not blocked
 }
 
 // FWReq adds or deletes a rule. ClientIP is the address of the logged-in

@@ -2,7 +2,7 @@
 const NAV = [
   ['overview', 'speedometer2'], null,
   ['mailboxes', 'mailbox'], ['aliases', 'at'], ['domains', 'globe2'], null,
-  ['stats', 'bar-chart'], ['queue', 'hourglass-split'], ['dns', 'patch-check'], ['log', 'terminal'], null,
+  ['stats', 'bar-chart'], ['queue', 'hourglass-split'], ['dns', 'patch-check'], ['sts', 'shield-check'], ['log', 'terminal'], null,
   ['firewall', 'bricks', true], ['backups', 'archive', true], ['admins', 'people', true], ['settings', 'sliders', true],
 ];
 const stored = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };

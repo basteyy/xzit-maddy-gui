@@ -151,6 +151,35 @@ The check covers A, AAAA, PTR and TLSA of the mail server, its certificate and w
 - For the port 25 test, the server briefly connects to the mail server of gmail.com. No mail is sent.
 - If the server is behind NAT, enter its public IP address under **Settings, Mail server**.
 
+### MTA-STS
+
+With MTA-STS you tell other mail servers to deliver only encrypted and only to your server. For this, they must be able to fetch a small text file from `https://mta-sts.example.org/.well-known/mta-sts.txt`. The interface serves this file itself on port 443 and gets the certificate for it from Let's Encrypt.
+
+1. Open **MTA-STS**, choose the domain and click **Publish**. The suggestion is fine to start with.
+2. A superadmin accepts the terms of Let's Encrypt once and opens port 443 with the buttons on the page. If your hosting provider has its own firewall, open port 443 there too.
+3. Create the CNAME. It points to your mail server and never has to change again:
+
+   ```text
+   mta-sts.example.org.   CNAME   mail.example.org.
+   ```
+
+4. Click **Check now**. The interface asks the name servers of your domain directly, so a new record shows immediately. The certificate then arrives by itself and is renewed in time.
+5. Finally, create the TXT record that the page shows. Your `id` will be a different one:
+
+   ```text
+   _mta-sts.example.org.   TXT   "v=STSv1; id=20261228195909"
+   ```
+
+6. Stay in the mode `testing` for one or two weeks. Then switch to `enforce` and to a validity of at least one week.
+
+- **After every change to the file**, the TXT record gets a new `id`. Update it in the DNS, otherwise other servers do not notice the change. The page and the DNS check report an outdated `id`.
+- **Before `enforce`**, the interface checks that your mail server and all MX records of the domain are in the file and that the certificate of maddy is publicly trusted. Otherwise, mail from servers that follow MTA-STS would stop arriving.
+- **Reports:** in the mode `testing`, you only hear about problems if the TLS-RPT record is set as well. The page shows it as the last item.
+- **Switching it off:** save the mode `none`, change the `id` in the DNS, and remove everything only after the old validity has passed.
+- **Port 443 is already in use:** see [Behind nginx or Caddy](#behind-nginx-or-caddy).
+
+Port 443 only serves this one file, not the interface. Without a published policy, the port stays closed.
+
 ### Firewall
 
 The page manages `ufw`. When you switch it on, the ports of SSH and the interface stay open. The last rule that keeps one of these ports open cannot be deleted.
@@ -169,7 +198,7 @@ Backups contain password hashes and private keys.
 
 | | Admin | Superadmin |
 |---|---|---|
-| Mailboxes, aliases, domains, switches, statistics, DNS, queue, log, restarting maddy | yes | yes |
+| Mailboxes, aliases, domains, switches, statistics, DNS, MTA-STS, queue, log, restarting maddy | yes | yes |
 | Admin accounts, firewall, backups, settings, change log | no | yes |
 
 Every admin can set up an authenticator app, codes by email or both. For codes by email, a superadmin first has to set up mail delivery under **Settings, Login codes**. **Set up automatically** is the easiest way. Use an address for the codes that is not hosted on this server. Mailbox owners set up their second factor in their own area, with an authenticator app only.
@@ -183,6 +212,8 @@ Templates: `deploy/nginx.conf.example` and `deploy/Caddyfile.example`. Under **S
 - Trusted proxies: `127.0.0.1, ::1`
 
 The proxy has to pass on the `Host` header, otherwise the interface refuses changes.
+
+**MTA-STS with nginx or Caddy:** if the other web server uses port 443, choose "Another web server on this server" under **MTA-STS, Delivery**. The page shows the matching section for both programs with your domain. In this case, the other web server gets the certificate for `mta-sts.example.org`. Caddy does that by itself. For nginx with certbot: `sudo certbot certonly --nginx -d mta-sts.example.org`. You still edit the file in the interface.
 
 ## Changing the look and minifying
 
@@ -236,6 +267,7 @@ In both cases, accounts, settings and statistics are kept, and the script asks n
 | Statistics stay empty | maddy has to log to stderr or syslog, which is the default. Look for a `log` line in `maddy.conf` |
 | Mail does not go out | **Queue** shows the reason. With timeouts, the provider usually blocks port 25 |
 | Mail programs get no answer on port 465, or the log says `DATA error … i/o timeout` | See [Large packets do not arrive](#large-packets-do-not-arrive) |
+| MTA-STS: the certificate does not arrive | Test from another computer: `curl -vk --max-time 10 https://mta-sts.example.org`. A timeout means that port 443 is blocked, usually in the firewall of the hosting provider. If only the encryption hangs, see [Large packets do not arrive](#large-packets-do-not-arrive) |
 | "Too many failed attempts" | Wait 15 minutes or run `sudo systemctl restart maddy-xzitgui` |
 
 ### Large packets do not arrive
@@ -290,11 +322,11 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (user maddygui, no root rights)
 | `/opt/maddy-xzitgui/` | program and web files |
 | `/etc/maddy-xzitgui/web/config.json` | settings of the interface |
 | `/etc/maddy-xzitgui/helper.json` | paths for the helper, root only |
-| `/var/lib/maddy-xzitgui/` | admin accounts, second factors of mailboxes, statistics, change log |
+| `/var/lib/maddy-xzitgui/` | admin accounts, second factors of mailboxes, statistics, change log, MTA-STS policies and their certificates |
 | `/etc/maddy/xzitgui/` | aliases, switches, app passwords, filters, earlier versions of `maddy.conf` |
 | `/var/backups/maddy-xzitgui/` | backups |
 
-**Building it yourself:** with Go 1.24 or newer, `./build.sh` creates both program files. No other packages are needed.
+**Building it yourself:** with Go 1.25 or newer, `./build.sh` creates both program files. No other packages are needed.
 
 ## Known limits
 

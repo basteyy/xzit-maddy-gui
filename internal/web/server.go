@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +31,7 @@ type Server struct {
 	limit  *limiter
 	stats  *stats.Collector
 	certs  *certSource
+	sts    *sts
 	rules  sync.Mutex // read-modify-write of the rules
 
 	domMu    sync.RWMutex
@@ -54,6 +54,7 @@ func NewServer(set *Settings) *Server {
 		Known:    func(a string) bool { s.domMu.RLock(); defer s.domMu.RUnlock(); return s.accounts[a] },
 		KeepDays: func() int { return set.Get().HistoryDays }}
 	s.loadDNS()
+	s.sts = newSTS(s)
 	return s
 }
 
@@ -99,13 +100,13 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	if c.TLS != "off" {
-		l = newSniffListener(l, &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, GetCertificate: s.certs.get})
+		l = newSniffListener(l, s.sts.tlsConfig(s.certs.get))
 	}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 		ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return ctx }}
 
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		// The statistics need the list of domains before they start.
@@ -131,6 +132,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	}()
 	go func() { defer wg.Done(); s.housekeeping(ctx) }()
+	go func() { defer wg.Done(); s.sts.run(ctx) }()
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -377,6 +379,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { sendErr(w, errCode(404, "not_found")) })
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// For another web server that passes on requests for policies.
+		if s.sts.serve(w, r) {
+			return
+		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")

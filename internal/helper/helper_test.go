@@ -53,3 +53,14 @@ func TestSmallThings(t *testing.T) {
 		}
 	}
 }
+
+func TestWebOpen(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"ufw allow 443/tcp": true, "ufw allow 80,443/tcp": true, "ufw allow 443": true, "ufw allow 'Nginx Full'": true, "ufw allow 'Nginx HTTP'": false, "ufw limit 443/tcp comment 'MTA-STS'": true,
+		"ufw allow 443/udp": false, "ufw deny 443/tcp": false, "ufw deny 'Nginx Full'": false, "ufw allow from 192.0.2.1 to any port 443 proto tcp": false, "ufw allow out 443/tcp": false, "ufw allow 22/tcp": false,
+	} {
+		if webOpen([]FWRule{parseRule(raw)}) != want {
+			t.Errorf("web: %s", raw)
+		}
+	}
+}

@@ -13,13 +13,16 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Record types used here.
 const (
 	TypeA     = 1
+	TypeNS    = 2
 	TypeCNAME = 5
 	TypePTR   = 12
 	TypeMX    = 15
@@ -43,6 +46,10 @@ var ErrNX = errors.New("nxdomain")
 type Client struct {
 	Servers []string // host:port
 	Timeout time.Duration
+
+	mu     sync.Mutex
+	owners map[string][]string // name servers of a domain, by name
+	nsPort string              // for the tests
 }
 
 func packName(name string) ([]byte, error) {
@@ -111,6 +118,65 @@ func (c *Client) Lookup(ctx context.Context, name string, typ uint16) ([]RR, err
 		}
 	}
 	return nil, err
+}
+
+// Fresh asks the name servers of the domain itself. Resolvers remember for up
+// to an hour that a record did not exist, which is confusing right after it
+// was created. If the name servers do not answer, the resolvers have to do.
+func (c *Client) Fresh(ctx context.Context, name string, typ uint16) ([]RR, error) {
+	qn, err := packName(name)
+	if err != nil {
+		return nil, err
+	}
+	_, zone, _ := strings.Cut(strings.ToLower(strings.TrimSuffix(name, ".")), ".")
+	direct := &Client{Timeout: 2 * time.Second}
+	for _, s := range c.owner(ctx, zone) {
+		rs, err := direct.ask(ctx, s, qn, typ)
+		if errors.Is(err, ErrNX) || err == nil && len(rs) > 0 {
+			return rs, err
+		}
+		if err == nil {
+			break // no such record, or another server is in charge
+		}
+		c.mu.Lock()
+		c.owners[zone] = slices.DeleteFunc(slices.Clone(c.owners[zone]), func(x string) bool { return x == s })
+		c.mu.Unlock()
+	}
+	return c.Lookup(ctx, name, typ)
+}
+
+// owner returns the addresses of the name servers in charge of a name.
+func (c *Client) owner(ctx context.Context, name string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l, ok := c.owners[name]; ok {
+		return l
+	}
+	port := c.nsPort
+	if port == "" {
+		port = "53"
+	}
+	out := []string{}
+	for z := name; strings.Contains(z, ".") && len(out) == 0; _, z, _ = strings.Cut(z, ".") {
+		rs, err := c.Lookup(ctx, z, TypeNS)
+		if err != nil && !errors.Is(err, ErrNX) {
+			break
+		}
+		for _, r := range rs {
+			as, _ := c.Lookup(ctx, r.Data, TypeA)
+			if len(as) > 0 && len(out) < 3 {
+				out = append(out, net.JoinHostPort(as[0].Data, port))
+			}
+		}
+		if len(rs) > 0 {
+			break
+		}
+	}
+	if c.owners == nil {
+		c.owners = map[string][]string{}
+	}
+	c.owners[name] = out
+	return out
 }
 
 func (c *Client) ask(ctx context.Context, server string, qn []byte, typ uint16) ([]RR, error) {
@@ -219,7 +285,7 @@ func parseAnswer(msg []byte, qnLen int, typ uint16) ([]RR, error) {
 				continue
 			}
 			r.Data = a.String()
-		case TypeCNAME, TypePTR:
+		case TypeCNAME, TypePTR, TypeNS:
 			r.Data, _, err = unpackName(msg, p)
 		case TypeMX:
 			if l < 3 {

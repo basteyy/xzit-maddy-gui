@@ -43,6 +43,8 @@ type Config struct {
 	MailboxLogin   bool     `json:"mailbox_login"`
 	ForwardOut     bool     `json:"forward_external"` // mailboxes may forward to foreign addresses
 	HistoryDays    int      `json:"history_days"`
+	STSProxy       bool     `json:"sts_proxy"`   // another web server delivers mta-sts.txt
+	ACMEAgreed     bool     `json:"acme_agreed"` // terms of service of Let's Encrypt
 	Resolvers      []string `json:"resolvers"`
 	PublicIPs      []string `json:"public_ips"`
 	SMTP           SMTP     `json:"smtp"`
@@ -57,6 +59,8 @@ type Config struct {
 	WebDir     string `json:"web_dir"`
 	Journalctl string `json:"journalctl"`
 	MaddyUnit  string `json:"maddy_unit"`
+
+	ACMEDirectory string `json:"acme_directory"`
 }
 
 // defaultDataDir is a variable for the tests.
@@ -72,6 +76,7 @@ func DefaultConfig() Config {
 		BackupAuto: "off", BackupKeep: 7, BackupMail: true,
 		Socket: "/run/maddy-xzitgui/helper.sock", DataDir: defaultDataDir,
 		WebDir: "/opt/maddy-xzitgui/web", Journalctl: "/usr/bin/journalctl", MaddyUnit: "maddy.service",
+		ACMEDirectory: "https://acme-v02.api.letsencrypt.org/directory",
 	}
 }
 

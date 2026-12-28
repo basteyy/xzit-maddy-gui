@@ -151,6 +151,35 @@ Geprüft werden A, AAAA, PTR und TLSA des Mailservers, sein Zertifikat und ob au
 - Für den Test von Port 25 öffnet der Server kurz eine Verbindung zum Mailserver von gmail.com. Es wird keine Mail verschickt.
 - Steht der Server hinter NAT, trage seine öffentliche IP-Adresse unter **Einstellungen, Mailserver** ein.
 
+### MTA-STS
+
+Mit MTA-STS sagst du anderen Mailservern, dass sie nur verschlüsselt und nur an deinen Server zustellen dürfen. Dafür müssen sie eine kleine Textdatei unter `https://mta-sts.example.org/.well-known/mta-sts.txt` abrufen können. Die Oberfläche liefert diese Datei selbst auf Port 443 aus und holt das Zertifikat dafür bei Let's Encrypt.
+
+1. Öffne **MTA-STS**, wähle die Domain und klicke auf **Veröffentlichen**. Der Vorschlag passt für den Anfang.
+2. Ein Superadmin akzeptiert einmal die Bedingungen von Let's Encrypt und öffnet Port 443 mit den Schaltflächen auf der Seite. Hat dein Serveranbieter eine eigene Firewall, öffne Port 443 auch dort.
+3. Lege den CNAME an. Er zeigt auf deinen Mailserver und muss danach nie mehr geändert werden:
+
+   ```text
+   mta-sts.example.org.   CNAME   mail.example.org.
+   ```
+
+4. Klicke auf **Jetzt prüfen**. Die Oberfläche fragt die Nameserver deiner Domain direkt, ein neuer Eintrag ist also sofort sichtbar. Das Zertifikat kommt danach von selbst und wird rechtzeitig erneuert.
+5. Lege zuletzt den TXT-Eintrag an, den die Seite zeigt. Die `id` ist bei dir eine andere:
+
+   ```text
+   _mta-sts.example.org.   TXT   "v=STSv1; id=20261228195909"
+   ```
+
+6. Warte ein bis zwei Wochen im Modus `testing`. Stelle dann auf `enforce` und auf eine Gültigkeit von mindestens einer Woche um.
+
+- **Nach jeder Änderung an der Datei** bekommt der TXT-Eintrag eine neue `id`. Trage sie im DNS nach, sonst merken andere Server nichts davon. Die Seite und die DNS-Prüfung melden eine veraltete `id`.
+- **Vor `enforce`** prüft die Oberfläche, ob dein Mailserver und alle MX-Einträge der Domain in der Datei stehen und ob das Zertifikat von maddy öffentlich gültig ist. Sonst käme keine Post von Servern mehr an, die MTA-STS beachten.
+- **Berichte:** Im Modus `testing` erfährst du von Problemen nur, wenn auch der TLS-RPT-Eintrag gesetzt ist. Die Seite zeigt ihn als letzten Punkt.
+- **Abschalten:** Speichere den Modus `none`, ändere die `id` im DNS und entferne alles erst, wenn die alte Gültigkeit abgelaufen ist.
+- **Port 443 ist schon belegt:** siehe [Betrieb hinter nginx oder Caddy](#betrieb-hinter-nginx-oder-caddy).
+
+Auf Port 443 gibt es nur diese eine Datei, nicht die Oberfläche. Ohne veröffentlichte Richtlinie bleibt der Port zu.
+
 ### Firewall
 
 Die Seite verwaltet `ufw`. Beim Einschalten bleiben die Ports von SSH und der Oberfläche offen. Die letzte Regel, die einen dieser Ports offen hält, lässt sich nicht löschen.
@@ -169,7 +198,7 @@ Backups enthalten Passwort-Hashes und private Schlüssel.
 
 | | Admin | Superadmin |
 |---|---|---|
-| Postfächer, Aliase, Domains, Schalter, Statistik, DNS, Warteschlange, Protokoll, maddy neu starten | ja | ja |
+| Postfächer, Aliase, Domains, Schalter, Statistik, DNS, MTA-STS, Warteschlange, Protokoll, maddy neu starten | ja | ja |
 | Adminkonten, Firewall, Backups, Einstellungen, Änderungsprotokoll | nein | ja |
 
 Jeder Admin kann eine Authenticator-App, Codes per E-Mail oder beides einrichten. Für Codes per E-Mail muss ein Superadmin vorher unter **Einstellungen, Anmeldecodes** den Versand einrichten, am einfachsten mit **Automatisch einrichten**. Nimm für die Codes eine Adresse, die nicht auf diesem Server liegt. Postfachbesitzer richten ihren zweiten Faktor im eigenen Bereich ein, dort nur mit Authenticator-App.
@@ -183,6 +212,8 @@ Vorlagen: `deploy/nginx.conf.example` und `deploy/Caddyfile.example`. Stelle unt
 - Vertrauenswürdige Proxys: `127.0.0.1, ::1`
 
 Der Proxy muss den `Host`-Header weitergeben, sonst lehnt die Oberfläche Änderungen ab.
+
+**MTA-STS mit nginx oder Caddy:** Belegt der andere Webserver Port 443, dann wähle unter **MTA-STS, Auslieferung** den Punkt „Ein anderer Webserver auf diesem Server“. Die Seite zeigt den passenden Abschnitt für beide Programme mit deiner Domain. Das Zertifikat für `mta-sts.example.org` holt in diesem Fall der andere Webserver, Caddy macht das von allein. Für nginx mit certbot: `sudo certbot certonly --nginx -d mta-sts.example.org`. Die Datei bearbeitest du weiterhin in der Oberfläche.
 
 ## Aussehen anpassen und minimieren
 
@@ -236,6 +267,7 @@ Konten, Einstellungen und Statistik bleiben in beiden Fällen erhalten, und das 
 | Statistik bleibt leer | maddy muss nach stderr oder syslog protokollieren. Das ist der Standard. Prüfe eine Zeile `log` in `maddy.conf` |
 | Mails kommen nicht hinaus | **Warteschlange** zeigt den Grund. Bei Zeitüberschreitungen sperrt der Anbieter meist Port 25 |
 | Mailprogramme bekommen auf Port 465 keine Antwort, oder im Protokoll steht `DATA error … i/o timeout` | Siehe [Große Pakete kommen nicht an](#große-pakete-kommen-nicht-an) |
+| MTA-STS: Das Zertifikat kommt nicht | Teste von einem anderen Rechner: `curl -vk --max-time 10 https://mta-sts.example.org`. Eine Zeitüberschreitung heißt, dass Port 443 gesperrt ist, meist in der Firewall des Serveranbieters. Bleibt nur die Verschlüsselung hängen, siehe [Große Pakete kommen nicht an](#große-pakete-kommen-nicht-an) |
 | „Zu viele Fehlversuche“ | 15 Minuten warten oder `sudo systemctl restart maddy-xzitgui` |
 
 ### Große Pakete kommen nicht an
@@ -290,11 +322,11 @@ Browser ── HTTPS 8088 ──> maddy-xzitgui (Benutzer maddygui, keine Root-R
 | `/opt/maddy-xzitgui/` | Programm und Webdateien |
 | `/etc/maddy-xzitgui/web/config.json` | Einstellungen der Oberfläche |
 | `/etc/maddy-xzitgui/helper.json` | Pfade für den Hilfsdienst, nur für root |
-| `/var/lib/maddy-xzitgui/` | Adminkonten, zweite Faktoren der Postfächer, Statistik, Änderungsprotokoll |
+| `/var/lib/maddy-xzitgui/` | Adminkonten, zweite Faktoren der Postfächer, Statistik, Änderungsprotokoll, MTA-STS-Richtlinien und deren Zertifikate |
 | `/etc/maddy/xzitgui/` | Aliase, Schalter, App-Passwörter, Filter, frühere Fassungen von `maddy.conf` |
 | `/var/backups/maddy-xzitgui/` | Backups |
 
-**Selbst bauen:** Mit Go ab 1.24 erzeugt `./build.sh` beide Programmdateien neu. Für die Installation brauchst du das nicht, sie liegen fertig in `bin/`. Weitere Pakete sind nicht nötig.
+**Selbst bauen:** Mit Go ab 1.25 erzeugt `./build.sh` beide Programmdateien neu. Für die Installation brauchst du das nicht, sie liegen fertig in `bin/`. Weitere Pakete sind nicht nötig.
 
 ## Bekannte Grenzen
 

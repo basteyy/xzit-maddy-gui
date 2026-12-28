@@ -186,6 +186,16 @@ func covered(rules []FWRule, port int) bool {
 	return slices.ContainsFunc(rules, func(r FWRule) bool { return r.covers(port) })
 }
 
+// Profiles that web servers bring along and that open port 443.
+var webApps = []string{"Nginx Full", "Nginx HTTPS", "Apache Full", "Apache Secure", "WWW Full", "WWW Secure"}
+
+// webOpen reports whether everybody reaches port 443.
+func webOpen(rules []FWRule) bool {
+	return slices.ContainsFunc(rules, func(r FWRule) bool {
+		return r.From == "" && (r.covers(443) || r.Action == "allow" && r.Other == "" && slices.Contains(webApps, r.App))
+	})
+}
+
 func (h *Helper) firewall(ctx context.Context) (Firewall, error) {
 	fw := Firewall{Rules: []FWRule{}}
 	if !fileExists(h.c.UFW) {
@@ -244,6 +254,7 @@ func (h *Helper) fwShow(ctx context.Context, _ none) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	fw.HTTPS = !fw.Active || fw.Incoming == "allow" || webOpen(fw.Rules)
 	for port, why := range h.protected(fw) {
 		n := 0
 		for i := range fw.Rules {
