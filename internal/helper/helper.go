@@ -796,32 +796,41 @@ func (h *Helper) integrateShow(context.Context, none) (any, error) {
 	res := Integration{Missing: maddyconf.Missing(f), Snippets: maddyconf.Snippets(h.c.RulesDir)}
 	if len(res.Missing) > 0 {
 		if text, err := maddyconf.Integrate(f, h.c.RulesDir); err == nil && text != f.Src {
-			res.Possible, res.Diff = true, addedLines(f.Src, text)
+			res.Possible, res.Diff = true, changedLines(f.Src, text)
 		}
 	}
 	return res, nil
 }
 
-// addedLines is a small diff: Integrate only inserts lines, plus replaced
-// lines with deliver_to and prepare_email.
-func addedLines(old, new string) string {
+// changedLines is a small diff without context.
+func changedLines(old, new string) string {
 	a, b := strings.Split(old, "\n"), strings.Split(new, "\n")
+	// same[i][j] is the number of common lines of a[i:] and b[j:].
+	same := make([][]int, len(a)+1)
+	for i := range same {
+		same[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				same[i][j] = same[i+1][j+1] + 1
+			} else {
+				same[i][j] = max(same[i+1][j], same[i][j+1])
+			}
+		}
+	}
 	var out []string
-	i := 0
-	for j := 0; j < len(b); j++ {
-		if i < len(a) && a[i] == b[j] {
-			i++
-			continue
-		}
-		if i < len(a) && strings.HasPrefix(strings.TrimSpace(a[i]), "prepare_email") && strings.HasPrefix(strings.TrimSpace(b[j]), "prepare_email") {
+	for i, j := 0, 0; i < len(a) || j < len(b); {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case i < len(a) && (j == len(b) || same[i+1][j] >= same[i][j+1]):
 			out = append(out, "- "+a[i])
 			i++
+		default:
+			out = append(out, "+ "+b[j])
+			j++
 		}
-		if i < len(a) && strings.HasPrefix(strings.TrimSpace(a[i]), "deliver_to") && !strings.Contains(strings.Join(b[j:min(j+25, len(b))], "\n"), "\n"+a[i]+"\n") {
-			out = append(out, "- "+a[i])
-			i++
-		}
-		out = append(out, "+ "+b[j])
 	}
 	return strings.Join(out, "\n")
 }
@@ -832,6 +841,27 @@ func (h *Helper) integrateApply(ctx context.Context, _ none) (any, error) {
 	return none{}, h.integrate(ctx)
 }
 
+// adoptRules adds what the first release stored. maddy has read its files
+// until now, so everything switched off there stays switched off.
+func adoptRules(r *maddyconf.Rules, file string) error {
+	var old maddyconf.Rules
+	if err := util.LoadJSON(file, &old); err != nil {
+		return fail("rules_unreadable", err)
+	}
+	for _, a := range old.Aliases {
+		if !slices.ContainsFunc(r.Aliases, func(x maddyconf.Alias) bool { return x.Address == a.Address }) {
+			r.Aliases = append(r.Aliases, a)
+		}
+	}
+	r.RecvBlocked = append(r.RecvBlocked, old.RecvBlocked...)
+	r.SendBlocked = append(r.SendBlocked, old.SendBlocked...)
+	if err := r.Validate(); err != nil {
+		return fail("rules_unreadable", err)
+	}
+	log.Printf("helper: took over aliases and switches from %s", file)
+	return nil
+}
+
 func (h *Helper) integrate(ctx context.Context) error {
 	f, err := h.conf()
 	if err != nil {
@@ -840,6 +870,11 @@ func (h *Helper) integrate(ctx context.Context) error {
 	r, err := h.loadRules()
 	if err != nil {
 		return err
+	}
+	if old := maddyconf.FirstDir(f); old != "" {
+		if err := adoptRules(&r, filepath.Join(old, "rules.json")); err != nil {
+			return err
+		}
 	}
 	if err := h.saveRules(r); err != nil {
 		return err

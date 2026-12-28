@@ -59,6 +59,9 @@ type Config struct {
 	MaddyUnit  string `json:"maddy_unit"`
 }
 
+// defaultDataDir is a variable for the tests.
+var defaultDataDir = "/var/lib/maddy-xzitgui"
+
 // DefaultConfig returns the values of a fresh installation.
 func DefaultConfig() Config {
 	return Config{
@@ -67,7 +70,7 @@ func DefaultConfig() Config {
 		Resolvers: []string{"1.1.1.1", "9.9.9.9"}, PublicIPs: []string{},
 		SMTP: SMTP{Port: 587, Security: "starttls"}, Minified: true,
 		BackupAuto: "off", BackupKeep: 7, BackupMail: true,
-		Socket: "/run/maddy-xzitgui/helper.sock", DataDir: "/var/lib/maddy-xzitgui",
+		Socket: "/run/maddy-xzitgui/helper.sock", DataDir: defaultDataDir,
 		WebDir: "/opt/maddy-xzitgui/web", Journalctl: "/usr/bin/journalctl", MaddyUnit: "maddy.service",
 	}
 }

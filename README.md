@@ -212,7 +212,13 @@ sudo maddy-xzitgui restore FILE [--with-gui]
 
 ## Update and removal
 
-**Update:** unpack the new ZIP file and run `sudo ./install.sh`. Accounts, settings and statistics are kept, and the script asks nothing about the interface. At the end it names the existing admin accounts. If new functions need lines in `maddy.conf`, the script inserts them and maddy restarts briefly. Do not uninstall anything first.
+**Update with a ZIP file:** unpack the new ZIP file and run `sudo bash install.sh`.
+
+**Update with git:** if the project is in a git repository that you cloned on the server, `sudo bash update.sh` is enough. The script fetches the new state with `git pull` and starts `install.sh`. You can also run both yourself. You do not need `build.sh` for this, the finished programs are in `bin/`.
+
+In both cases, accounts, settings and statistics are kept, and the script asks nothing about the interface. At the end it names the existing admin accounts. If new functions need lines in `maddy.conf`, the script inserts them and maddy restarts briefly. Do not uninstall anything first.
+
+**Moving from `xzit-maddy-gui`:** this was the name of the first version. `install.sh` recognises it, saves its data to `/var/backups/xzit-maddy-gui-DATE.tar.gz` and stops it. It then takes over admin accounts with password and second factor, settings, statistics, backups, aliases and switches, and converts `maddy.conf`. The old version is only removed once the new one is running. Mailbox passwords are stored by maddy itself and are not touched. If both versions have an admin account with the same name, the one used last counts.
 
 **Removal:** `sudo /opt/maddy-xzitgui/bin/uninstall.sh`, with `--purge` also accounts and settings. maddy, mailboxes, aliases and backups stay. The lines in `maddy.conf` do no harm: aliases and forwarding keep working, filters do not, so all mail goes to the inbox. To remove them, copy the matching version from `/etc/maddy/xzitgui/conf-history/` back and restart maddy.
 
@@ -225,6 +231,7 @@ sudo maddy-xzitgui restore FILE [--with-gui]
 | "maddy refused the new configuration" | The message names the reason, often a missing certificate. Check with `sudo -u maddy maddy verify-config` |
 | "maddy.conf differs from the usual layout" | **Settings, Mail server** shows the sections to insert by hand |
 | "maddy is still running with the old version" | `maddy.conf` was changed after the start. Press **Restart** in the overview. `systemctl reload maddy` is not enough: maddy up to 0.9.8 only reacts to the first reload after a start |
+| The old interface still appears after an update | Another program uses the port, for example a second, renamed installation. `sudo ss -ltnp 'sport = :8088'` names it, `sudo systemctl disable --now NAME` switches its service off. Then run `sudo systemctl restart maddy-xzitgui`. `install.sh` checks this itself at the end |
 | A feature from this manual is missing | Below the version number at the bottom left you find when the interface was **built**, on the command line `maddy-xzitgui version` shows it. If this is older than your ZIP, the update was not installed |
 | Statistics stay empty | maddy has to log to stderr or syslog, which is the default. Look for a `log` line in `maddy.conf` |
 | Mail does not go out | **Queue** shows the reason. With timeouts, the provider usually blocks port 25 |

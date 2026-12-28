@@ -85,6 +85,15 @@ bin=$src/bin/maddy-xzitgui-linux-$arch
 update=0
 if [ -s "$etc/web/config.json" ] || [ -s "$data/admins.json" ]; then update=1; fi
 
+# The first release was called xzit-maddy-gui. Both use the same port, so it is
+# replaced: accounts, settings, aliases and switches move over, then it goes.
+first=xzit-maddy-gui
+old_install=0
+for p in /etc/systemd/system/$first.service /opt/$first /etc/$first /var/lib/$first /etc/maddy/$first; do
+  [ ! -e "$p" ] || old_install=1
+done
+if [ "$old_install" = 1 ] && { [ -s /etc/$first/web/config.json ] || [ -s /var/lib/$first/admins.json ]; }; then update=1; fi
+
 say "1. Pakete installieren" "1. Installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -179,7 +188,21 @@ maddy_conf=/etc/maddy/maddy.conf
 
 say "3. Weboberfläche installieren" "3. Installing the web interface"
 systemctl stop maddy-xzitgui.service maddy-xzitgui-helper.service 2>/dev/null || true
+if [ "$old_install" = 1 ]; then
+  info "Frühere Installation gefunden: $first. Sie wird übernommen und danach entfernt." "Found an earlier installation: $first. It is taken over and then removed."
+  saved=/var/backups/$first-$(date +%Y%m%d-%H%M%S).tar.gz
+  keep=()
+  for p in "etc/$first" "var/lib/$first" "etc/maddy/$first" "${maddy_conf#/}" "$etc" "$data" "$(dirname "${maddy_conf#/}")/xzitgui" "etc/systemd/system/$first.service" "etc/systemd/system/$first-helper.service"; do
+    [ ! -e "/${p#/}" ] || keep+=("${p#/}")
+  done
+  mkdir -p /var/backups
+  (umask 077 && tar -C / --exclude=dist -czf "$saved" "${keep[@]}")
+  info "Vorher gesichert: $saved" "Saved before: $saved"
+  systemctl disable --now $first.service $first-helper.service >/dev/null 2>&1 || true
+fi
 id maddygui >/dev/null 2>&1 || useradd -rU -s /usr/sbin/nologin -d "$data" -c "maddy xzitgui" maddygui
+# The user may come from the first release, with its folder as home.
+[ "$(getent passwd maddygui | cut -d: -f6)" = "$data" ] || usermod -d "$data" maddygui || true
 install -d -m 0755 "$app" "$app/bin" "$etc"
 install -d -o maddygui -g maddygui -m 0700 "$etc/web" "$data"
 old=$("$app/bin/maddy-xzitgui" version 2>/dev/null || true)
@@ -197,6 +220,21 @@ rm -rf "$app/web.old"
 mv "$app/web.new" "$app/web"
 rm -rf "$app/web.old"
 [ -f "$src/LICENSE" ] && install -m 0644 "$src/LICENSE" "$app/LICENSE"
+
+if [ "$old_install" = 1 ]; then
+  adopted=$("$app/bin/maddy-xzitgui" adopt 2>&1) || die "Die Konten der früheren Installation ließen sich nicht übernehmen: $adopted. Es wurde nichts gelöscht. Sie läuft wieder mit: sudo systemctl enable --now $first-helper $first" "The accounts of the earlier installation could not be taken over: $adopted. Nothing has been deleted. Start it again with: sudo systemctl enable --now $first-helper $first"
+  while read -r how who; do
+    case "$how" in
+      old) info "Adminkonto $who: bisheriges Passwort übernommen" "Admin account $who: existing password taken over" ;;
+      kept) info "Adminkonto $who: das zuletzt in maddy-xzitgui benutzte Passwort gilt weiter" "Admin account $who: the password last used in maddy-xzitgui stays valid" ;;
+    esac
+  done <<<"$adopted"
+  # Its automatic and manual backups appear in the list of backups.
+  if [ -d /var/backups/$first ]; then
+    install -d -m 0700 /var/backups/maddy-xzitgui
+    find /var/backups/$first -maxdepth 1 -type f -name 'maddy-*.tar.gz' -exec mv -n -t /var/backups/maddy-xzitgui {} +
+  fi
+fi
 
 if [ ! -f "$etc/helper.json" ]; then
   jq -n --arg b "$maddy_bin" --arg c "$maddy_conf" --arg u "$maddy_user" --arg r "$(dirname "$maddy_conf")/xzitgui" \
@@ -295,8 +333,40 @@ fi
 systemctl enable maddy-xzitgui-helper.service maddy-xzitgui.service >/dev/null 2>&1
 systemctl restart maddy-xzitgui-helper.service maddy-xzitgui.service
 
+# systemd reports a start as successful even if the program ends right away,
+# for example because another one uses the port. The browser would then keep
+# showing that one, so look who really answers.
+exe=$(realpath "$app/bin/maddy-xzitgui") ours=0 other=''
+if command -v ss >/dev/null; then
+  for _ in $(seq 20); do
+    other=''
+    for pid in $(ss -Hltnp "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+      if [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$exe" ]; then ours=1; else other=$pid; fi
+    done
+    [ "$ours" = 0 ] || break
+    sleep 0.5
+  done
+else
+  ours=1
+fi
+
+# Only now, with the new interface running, the first release goes away.
+if [ "$old_install" = 1 ] && [ "$ours" = 1 ]; then
+  rm -f /etc/systemd/system/$first.service /etc/systemd/system/$first-helper.service /usr/local/bin/$first
+  rm -rf "/opt/${first:?}" "/etc/${first:?}" "/var/lib/${first:?}"
+  rmdir /var/backups/$first 2>/dev/null || true
+  systemctl daemon-reload
+  systemctl reset-failed $first.service $first-helper.service >/dev/null 2>&1 || true
+  if grep -q "/$first/" "$maddy_conf"; then
+    info "/etc/maddy/$first bleibt, weil maddy.conf noch darauf verweist. Schalter und Aliase wirken erst nach dem Einfügen unter Einstellungen, Mailserver." "/etc/maddy/$first stays, because maddy.conf still refers to it. Switches and aliases take effect after you insert the lines under Settings, Mail server."
+  else
+    rm -rf "/etc/maddy/$first"
+    info "Frühere Installation entfernt. Die Sicherung $saved kannst du löschen, wenn alles funktioniert." "Removed the earlier installation. You can delete the saved copy $saved once everything works."
+  fi
+fi
+
 name=$("$maddy_bin" version >/dev/null 2>&1 && sed -n 's/^\$(hostname) = *//p' "$maddy_conf" | head -n1)
-say "Fertig." "Done."
+if [ "$ours" = 1 ]; then say "Fertig." "Done."; else say "Installiert, aber die Oberfläche läuft nicht." "Installed, but the interface is not running."; fi
 info "Adresse:   https://${name:-$(hostname -f)}:$port" "Address:   https://${name:-$(hostname -f)}:$port"
 if [ -n "$password" ]; then
   info "Name:      $admin" "Name:      $admin"
@@ -305,3 +375,21 @@ elif [ -n "${accounts:-}" ]; then
   info "Alle Konten und Einstellungen sind erhalten geblieben." "All accounts and settings have been kept."
 fi
 info "Bei einem selbst signierten Zertifikat warnt der Browser beim ersten Aufruf." "With a self-signed certificate, the browser shows a warning at first."
+
+if [ "$ours" = 0 ] && [ -n "$other" ]; then
+  prog=$(readlink "/proc/$other/exe" 2>/dev/null || echo "?")
+  unit=$(sed -n 's#.*/\([^/]*\.service\).*#\1#p' "/proc/$other/cgroup" 2>/dev/null | head -n1)
+  say "Port $port gehört einem anderen Programm" "Another program uses port $port"
+  info "Im Browser erscheint deshalb weiter dessen Seite: $prog (Prozess $other${unit:+, Dienst $unit})" "The browser therefore keeps showing its page: $prog (process $other${unit:+, service $unit})"
+  if [ -n "$unit" ]; then
+    info "Wird es nicht mehr gebraucht, schalte es ab und starte die neue Oberfläche:" "If you do not need it any more, switch it off and start the new interface:"
+    info "sudo systemctl disable --now $unit" "sudo systemctl disable --now $unit"
+    info "sudo systemctl restart maddy-xzitgui" "sudo systemctl restart maddy-xzitgui"
+  fi
+  info "Oder nimm einen anderen Port: sudo ./install.sh --port 8089" "Or choose another port: sudo ./install.sh --port 8089"
+  exit 1
+elif [ "$ours" = 0 ]; then
+  [ "$old_install" = 0 ] || info "Die frühere Installation ist angehalten, aber noch vorhanden." "The earlier installation is stopped, but still there."
+  info "Den Grund zeigt: journalctl -u maddy-xzitgui -n 20 --no-pager" "The reason is shown by: journalctl -u maddy-xzitgui -n 20 --no-pager"
+  exit 1
+fi

@@ -3,6 +3,7 @@
 # other dependencies.
 set -euo pipefail
 cd "$(dirname "$0")"
+command -v go >/dev/null || { echo "Go is not installed. You do not need it: bin/ already contains the finished programs, just run ./install.sh" >&2; exit 1; }
 version=$(cat VERSION)
 build=$(date -u +%Y-%m-%dT%H:%MZ)
 go vet ./...

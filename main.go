@@ -135,6 +135,21 @@ func run(cmd string, args []string) error {
 			return err
 		}
 		return h.RestoreCLI(ctx, pos[0], *withGUI)
+	case "adopt": // used by install.sh
+		names, err := web.Adopt(*webConf)
+		if err != nil {
+			return err
+		}
+		s, err := web.OpenSettings(*webConf)
+		if err != nil {
+			return err
+		}
+		giveTo(filepath.Dir(*webConf), *webConf)
+		giveTo(s.Get().DataDir, s.Get().DataDir)
+		for _, n := range names {
+			fmt.Println(map[bool]string{true: "old", false: "kept"}[n.Old], n.Name)
+		}
+		return nil
 	case "minify":
 		s, err := web.OpenSettings(*webConf)
 		if err != nil {

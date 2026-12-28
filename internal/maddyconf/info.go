@@ -107,7 +107,7 @@ func Describe(f *File) Info {
 			case "table.chain":
 				if first(n.Args) == "local_rewrites" {
 					for _, c := range n.Children {
-						if len(c.Args) == 2 && c.Args[0] == "file" && !strings.Contains(c.Args[1], "/xzitgui/") {
+						if len(c.Args) == 2 && c.Args[0] == "file" && !strings.Contains(c.Args[1], "/xzitgui/") && !strings.Contains(c.Args[1], "/"+firstName+"/") {
 							in.ManualAliases = abs(first(f.Expand(c.Args[1:])))
 						}
 					}

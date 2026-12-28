@@ -91,6 +91,9 @@ const forwardBlock = markOpen + `
 
 // IsIntegrated reports whether the GUI blocks are present.
 func IsIntegrated(f *File) bool {
+	if FirstDir(f) != "" {
+		return false
+	}
 	for _, n := range []string{"recv", "send"} {
 		for _, k := range []string{"_all", "_domain", "_address"} {
 			if f.Top("table.chain", "xzit_"+n+k) == nil {
@@ -127,6 +130,15 @@ func Missing(f *File) []string {
 // passwords, filters and the table of senders are added if the layout of
 // maddy.conf allows it; without them only these functions are missing.
 func Integrate(f *File, dir string) (string, error) {
+	if old := FirstDir(f); old != "" {
+		t, err := adopt(f, old, dir)
+		if err != nil {
+			return "", err
+		}
+		if f, err = Parse(t); err != nil {
+			return "", err
+		}
+	}
 	text, err := integrateRules(f, dir)
 	if err != nil {
 		return "", err
